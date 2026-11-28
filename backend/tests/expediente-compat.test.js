@@ -234,7 +234,11 @@ describe('Expediente, tokens expirados, prioridade no servidor e aliases de comp
     const ticketSvc = createTicketService({ tickets: ticketRepo, audit: auditRepo })
     const expedienteSvc = createExpedienteService({ expedientes: expedienteRepo, audit: auditRepo })
 
+<<<<<<< HEAD
     const ticketCtrl = createTicketController({ service: ticketSvc })
+=======
+    const ticketCtrl = createTicketController({ service: ticketSvc, expedientes: expedienteSvc })
+>>>>>>> 14d89f8 (Integração das regras)
 
     const app = createApp({
       healthRouter: createHealthRoutes({ controller: createHealthController({ checkDb: async () => true }) }),
@@ -362,6 +366,10 @@ describe('Expediente, tokens expirados, prioridade no servidor e aliases de comp
     const fila = await req('/api/fila/resumo', { token: atendenteToken })
     assert.equal(fila.status, 200)
     assert.ok('contagem' in fila.data.dados)
+<<<<<<< HEAD
+=======
+    assert.equal(fila.data.dados.expedienteAberto, true)
+>>>>>>> 14d89f8 (Integração das regras)
 
     const relDenied = await req('/api/relatorios/senhas?periodo=diario&referencia=2026-11-28', { token: atendenteToken })
     assert.equal(relDenied.status, 403)

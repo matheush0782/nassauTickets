@@ -171,6 +171,12 @@ As rotas dedicadas (`/reservar`, `/chamar-novamente`, `/iniciar`, `/finalizar`, 
 > **⚠️ Estas decisões precisam ser confirmadas com Samuel (Dev 3) e Kastberg (Dev 2) antes de serem consideradas concluídas.**
 
 1. **Rotas canônicas vs Aliases:** O backend agora expõe aliases (`/api/painel/ultimas-chamadas`, `/api/fila/resumo`, `/api/atendimentos/chamar-proxima`, `/api/relatorios/senhas`, `/api/guiches/:id/atendimento-atual`, `/api/expediente/*`) para compatibilidade imediata com `frontend/src/services/api.js`. Confirmar com a equipe se os aliases devem ser mantidos ou se o frontend migrará para `/api/senhas/*`.
+<<<<<<< HEAD
 2. **Perfil `GESTOR` vs `gestor`:** O frontend do simulador usa maiúsculas (`GESTOR`, `ATENDENTE`); o backend usa minúsculas (`gestor`, `atendente`). Confirmar normalização com Samuel.
 3. **Integração dos módulos de domínio (PR #6):** Confirmar com Kastberg a injeção de `podeTransitar` (`estados.mjs`), `ordemDeBusca` (`prioridade.mjs`) e `ControleExpediente` (`expediente.mjs`) em `createTicketService` e `createExpedienteService` após o merge do PR #6.
+=======
+2. **Perfil `GESTOR`/`ATENDENTE` vs `gestor`/`atendente`:** O backend persiste e retorna `gestor` e `atendente` em minúsculas; `frontend/src/services/api.js` normaliza `perfil` para maiúsculas (`GESTOR`/`ATENDENTE`) ao salvar a sessão, mantendo compatibilidade entre ambos os lados.
+3. **Porta padrão:** Backend configurado na porta `3001` (`backend/.env.example`) e `frontend/.env.example` alinhado para `VITE_API_URL=http://localhost:3001/api`.
+4. **Integração dos módulos de domínio (PR #6):** `domainAdapter.js` carrega automaticamente `estados.mjs`, `prioridade.mjs` e `expediente.mjs` assim que estiverem presentes em `backend/src/domain/`.
+>>>>>>> 14d89f8 (Integração das regras)
 4. **Validação em MySQL 8 real:** Executar `npm run db:init`, `npm run db:seed` e `npm run test:mysql` em uma instância MySQL 8 real (não disponível neste ambiente).

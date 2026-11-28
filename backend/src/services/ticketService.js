@@ -2,6 +2,27 @@ import { PERFIS, STATUS_SENHA, TIPOS_SENHA } from '../constants/domain.js'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors/AppError.js'
 import { auditRepository } from '../repositories/auditRepository.js'
 import { ticketRepository } from '../repositories/ticketRepository.js'
+import { domainIntegrations } from './domainAdapter.js'
+
+/**
+ * Guardiao padrao de transicoes usado apenas quando `domain.podeTransitar`
+ * (de `src/domain/estados.mjs` do Dev 2) ainda nao foi injetado.
+ * Ao integrar o PR #6, injetar `{ podeTransitar, ordemDeBusca }` diretamente.
+ */
+const FALLBACK_TRANSICOES = Object.freeze({
+  EMITIDA: ['AGUARDANDO'],
+  AGUARDANDO: ['CHAMADA', 'DESCARTADA'],
+  CHAMADA: ['CHAMADA_NOVAMENTE', 'EM_ATENDIMENTO'],
+  CHAMADA_NOVAMENTE: ['EM_ATENDIMENTO', 'NAO_COMPARECEU'],
+  EM_ATENDIMENTO: ['ATENDIDA'],
+  ATENDIDA: [],
+  NAO_COMPARECEU: [],
+  DESCARTADA: [],
+})
+
+function fallbackPodeTransitar(atual, proximo) {
+  return (FALLBACK_TRANSICOES[atual] || []).includes(proximo)
+}
 
 /**
  * Guardiao padrao de transicoes usado apenas quando `domain.podeTransitar`
@@ -34,7 +55,11 @@ function fallbackPodeTransitar(atual, proximo) {
 export function createTicketService({
   tickets = ticketRepository,
   audit = auditRepository,
+<<<<<<< HEAD
   domain = {},
+=======
+  domain = domainIntegrations,
+>>>>>>> 14d89f8 (Integração das regras)
 } = {}) {
   const podeTransitar = domain.podeTransitar || fallbackPodeTransitar
   const ordemDeBusca = domain.ordemDeBusca || undefined
