@@ -15,19 +15,31 @@ const estadosMod = await loadOptionalModule('estados.mjs')
 const prioridadeMod = await loadOptionalModule('prioridade.mjs')
 const expedienteMod = await loadOptionalModule('expediente.mjs')
 
+const missingModules = [
+  !estadosMod?.podeTransitar && 'estados.mjs',
+  !prioridadeMod?.ordemDeBusca && 'prioridade.mjs',
+  !expedienteMod?.ControleExpediente && 'expediente.mjs',
+].filter(Boolean)
+
+if (missingModules.length > 0 && process.env.NODE_ENV !== 'test') {
+  console.warn(
+    `[domainAdapter] Modulos oficiais do Dev 2 nao encontrados em backend/src/domain/: ${missingModules.join(', ')}.`,
+  )
+}
+
 const controleExpedientePadrao = expedienteMod?.ControleExpediente
   ? new expedienteMod.ControleExpediente()
   : null
 
 /**
- * Carrega automaticamente os modulos de dominio do Desenvolvedor 2
- * (`estados.mjs`, `prioridade.mjs`, `expediente.mjs`) quando presentes em
- * `backend/src/domain/`.
+ * Carrega os modulos de dominio do Desenvolvedor 2 (`estados.mjs`,
+ * `prioridade.mjs`, `expediente.mjs`) quando presentes em `backend/src/domain/`.
  */
 export const domainIntegrations = {
   hasEstados: Boolean(estadosMod?.podeTransitar),
   hasPrioridade: Boolean(prioridadeMod?.ordemDeBusca),
   hasExpediente: Boolean(controleExpedientePadrao),
+  missingModules,
 
   podeTransitar: estadosMod?.podeTransitar || null,
   ordemDeBusca: prioridadeMod?.ordemDeBusca || null,

@@ -1,10 +1,7 @@
 import { ConflictError } from '../errors/AppError.js'
 import { auditRepository } from '../repositories/auditRepository.js'
 import { expedienteRepository } from '../repositories/expedienteRepository.js'
-<<<<<<< HEAD
-=======
 import { domainIntegrations } from './domainAdapter.js'
->>>>>>> 14d89f8 (Integração das regras)
 
 function mapExpediente(row) {
   if (!row) return null
@@ -35,11 +32,7 @@ function mapExpediente(row) {
 export function createExpedienteService({
   expedientes = expedienteRepository,
   audit = auditRepository,
-<<<<<<< HEAD
-  domainExpediente = null,
-=======
   domainExpediente = domainIntegrations.controleExpediente,
->>>>>>> 14d89f8 (Integração das regras)
 } = {}) {
   return {
     async consultarExpediente({ dataReferencia = null } = {}) {

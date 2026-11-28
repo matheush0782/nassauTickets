@@ -1,13 +1,6 @@
 import { expedienteService } from '../services/expedienteService.js'
 import { ticketService } from '../services/ticketService.js'
 import { mapTicket } from '../utils/mappers.js'
-<<<<<<< HEAD
-
-function getActor(req) {
-  return { id: req.user?.id ?? null, perfil: req.user?.perfil, ipOrigem: req.ip }
-}
-=======
->>>>>>> 14d89f8 (Integração das regras)
 
 function getActor(req) {
   return { id: req.user?.id ?? null, perfil: req.user?.perfil, ipOrigem: req.ip }
@@ -78,55 +71,34 @@ export function createTicketController({
     },
 
     /**
-<<<<<<< HEAD
-     * GET /api/senhas/fila — resumo da fila (autenticado).
-=======
      * GET /api/senhas/fila — resumo da fila + estado do expediente (autenticado).
->>>>>>> 14d89f8 (Integração das regras)
      */
     async fila(req, res, next) {
       try {
         const tipo = req.query?.tipo || null
-<<<<<<< HEAD
-        const result = await service.consultarFila({ tipo })
-        const aguardando = result.aguardando.map(mapTicket)
-        const ultimaChamada = result.ultimaChamada ? mapTicket(result.ultimaChamada) : null
-        res.status(200).json({
-          sucesso: true,
-          dados: {
-            aguardando,
-            contagem: result.contagem,
-            ultimaChamada,
-            ...result.contagem,
-          },
-=======
         const [result, exp] = await Promise.all([
           service.consultarFila({ tipo }),
           expedientes.consultarExpediente().catch(() => ({
-            expedienteAberto: true,
-            expedienteEncerrado: false,
-            motivoExpediente: null,
+            expedienteAberto: false,
+            expedienteEncerrado: true,
+            motivoExpediente: 'Nao foi possivel confirmar o estado do expediente.',
           })),
         ])
         const aguardando = result.aguardando.map(mapTicket)
         const ultimaChamada = result.ultimaChamada ? mapTicket(result.ultimaChamada) : null
         const payload = {
->>>>>>> 14d89f8 (Integração das regras)
           aguardando,
           contagem: result.contagem,
           ultimaChamada,
           ...result.contagem,
-<<<<<<< HEAD
-=======
-          expedienteAberto: exp.expedienteAberto,
-          expedienteEncerrado: exp.expedienteEncerrado,
+          expedienteAberto: Boolean(exp.expedienteAberto),
+          expedienteEncerrado: Boolean(exp.expedienteEncerrado),
           motivoExpediente: exp.motivoExpediente ?? null,
         }
         res.status(200).json({
           sucesso: true,
           dados: payload,
           ...payload,
->>>>>>> 14d89f8 (Integração das regras)
         })
       } catch (error) {
         next(error)

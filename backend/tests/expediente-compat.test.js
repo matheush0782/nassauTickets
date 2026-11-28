@@ -231,21 +231,18 @@ describe('Expediente, tokens expirados, prioridade no servidor e aliases de comp
     const authSvc = createAuthService({ users: userRepo, audit: auditRepo, jwtConfig: { secret: jwtSecret, expiresIn: '1h' } })
     const userSvc = createUserService({ users: userRepo, audit: auditRepo, saltRounds: 4 })
     const guicheSvc = createGuicheService({ guiches: guicheRepo, audit: auditRepo })
-    const ticketSvc = createTicketService({ tickets: ticketRepo, audit: auditRepo })
+    const ticketSvc = createTicketService({ tickets: ticketRepo, audit: auditRepo, expedientes: null })
     const expedienteSvc = createExpedienteService({ expedientes: expedienteRepo, audit: auditRepo })
+    const ticketSvcComExp = createTicketService({ tickets: ticketRepo, audit: auditRepo, expedientes: expedienteSvc })
 
-<<<<<<< HEAD
-    const ticketCtrl = createTicketController({ service: ticketSvc })
-=======
-    const ticketCtrl = createTicketController({ service: ticketSvc, expedientes: expedienteSvc })
->>>>>>> 14d89f8 (Integração das regras)
+    const ticketCtrl = createTicketController({ service: ticketSvcComExp, expedientes: expedienteSvc })
 
     const app = createApp({
       healthRouter: createHealthRoutes({ controller: createHealthController({ checkDb: async () => true }) }),
       authRouter: createAuthRoutes({ controller: createAuthController({ service: authSvc }), auth: authMiddleware }),
       userRouter: createUserRoutes({ controller: createUserController({ service: userSvc }), auth: authMiddleware }),
       guicheRouter: createGuicheRoutes({
-        controller: createGuicheController({ service: guicheSvc, tickets: ticketSvc }),
+        controller: createGuicheController({ service: guicheSvc, tickets: ticketSvcComExp }),
         auth: authMiddleware,
       }),
       ticketRouter: createTicketRoutes({ controller: ticketCtrl, auth: authMiddleware }),
@@ -366,10 +363,7 @@ describe('Expediente, tokens expirados, prioridade no servidor e aliases de comp
     const fila = await req('/api/fila/resumo', { token: atendenteToken })
     assert.equal(fila.status, 200)
     assert.ok('contagem' in fila.data.dados)
-<<<<<<< HEAD
-=======
     assert.equal(fila.data.dados.expedienteAberto, true)
->>>>>>> 14d89f8 (Integração das regras)
 
     const relDenied = await req('/api/relatorios/senhas?periodo=diario&referencia=2026-11-28', { token: atendenteToken })
     assert.equal(relDenied.status, 403)
@@ -393,6 +387,11 @@ describe('Expediente, tokens expirados, prioridade no servidor e aliases de comp
     assert.equal(encerrar.status, 200)
     assert.equal(encerrar.data.dados.expedienteEncerrado, true)
     assert.ok(encerrar.data.dados.descartadas >= 1)
+
+    // Nova emissao no totem tambem deve ser bloqueada quando encerrado manualmente
+    const emissaoBloqueada = await req('/api/senhas', { method: 'POST', body: { tipo: 'SP' } })
+    assert.equal(emissaoBloqueada.status, 409)
+    assert.equal(emissaoBloqueada.data.codigo, 'EXPEDIENTE_ENCERRADO')
 
     // Nova chamada deve ser bloqueada com 409 EXPEDIENTE_ENCERRADO
     const bloqueada = await req('/api/senhas/reservar-proxima', {
