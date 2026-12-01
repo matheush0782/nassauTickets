@@ -2,6 +2,8 @@ import { PERFIS, STATUS_SENHA, TIPOS_SENHA } from '../constants/domain.js'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors/AppError.js'
 import { auditRepository } from '../repositories/auditRepository.js'
 import { ticketRepository } from '../repositories/ticketRepository.js'
+import { domainIntegrations } from './domainAdapter.js'
+import { expedienteService } from './expedienteService.js'
 
 /**
  * Guardiao padrao de transicoes usado apenas quando `domain.podeTransitar`
@@ -34,7 +36,8 @@ function fallbackPodeTransitar(atual, proximo) {
 export function createTicketService({
   tickets = ticketRepository,
   audit = auditRepository,
-  domain = {},
+  expedientes = null,
+  domain = domainIntegrations,
 } = {}) {
   const podeTransitar = domain.podeTransitar || fallbackPodeTransitar
   const ordemDeBusca = domain.ordemDeBusca || undefined
@@ -67,6 +70,24 @@ export function createTicketService({
           throw new ConflictError(
             (typeof expStatus === 'object' && expStatus?.motivo) ||
               'Expediente encerrado. Novas emissoes estao bloqueadas.',
+            'EXPEDIENTE_ENCERRADO',
+          )
+        }
+      }
+
+      if (expedientes?.consultarExpediente) {
+        let expDb
+        try {
+          expDb = await expedientes.consultarExpediente()
+        } catch {
+          throw new ConflictError(
+            'Nao foi possivel confirmar o estado do expediente.',
+            'EXPEDIENTE_INDISPONIVEL',
+          )
+        }
+        if (!expDb?.expedienteAberto) {
+          throw new ConflictError(
+            expDb?.motivoExpediente || 'Expediente encerrado. Novas emissoes estao bloqueadas.',
             'EXPEDIENTE_ENCERRADO',
           )
         }
@@ -371,8 +392,9 @@ export function createTicketService({
     },
 
     /**
-     * Atualizacao direta de status com validacao estrita da maquina de estados.
-     * Utiliza `domain.podeTransitar` quando integrado ao Dev 2.
+     * Atualizacao direta de status centralizada: valida a maquina de estados
+     * e delega para as operacoes oficiais de cada transicao, garantindo que
+     * timestamps, bloqueios de guiche e auditoria nao sejam contornados.
      */
     async atualizarStatusPersistencia(id, payload, actor) {
       const ticket = await this.buscarSenhaPorId(id)
@@ -390,8 +412,59 @@ export function createTicketService({
         )
       }
 
-      if (novoStatus === 'CHAMADA' && !payload.guicheId && !ticket.guiche_id) {
-        throw new ValidationError('Parametro "guicheId" e obrigatorio para chamar uma senha.')
+      if (novoStatus === 'CHAMADA') {
+        const guicheAlvo = payload.guicheId ?? ticket.guiche_id
+        if (!guicheAlvo) {
+          throw new ValidationError('Parametro "guicheId" e obrigatorio para chamar uma senha.')
+        }
+        if (typeof tickets.reservarSenhaPorId === 'function') {
+          return this.reservarSenhaPorId({
+            senhaId: id,
+            guicheId: guicheAlvo,
+            atendenteId: payload.atendenteId ?? actor?.id,
+            ipOrigem: actor?.ipOrigem ?? null,
+          })
+        }
+      }
+
+      if (novoStatus === 'CHAMADA_NOVAMENTE' && typeof tickets.registrarSegundaChamada === 'function') {
+        return this.registrarSegundaChamada({
+          senhaId: id,
+          atendenteId: actor?.id,
+          perfil: actor?.perfil,
+          ipOrigem: actor?.ipOrigem ?? null,
+        })
+      }
+
+      if (novoStatus === 'EM_ATENDIMENTO' && typeof tickets.iniciarAtendimento === 'function') {
+        return this.iniciarAtendimento({
+          senhaId: id,
+          atendenteId: payload.atendenteId ?? actor?.id,
+          perfil: actor?.perfil,
+          ipOrigem: actor?.ipOrigem ?? null,
+        })
+      }
+
+      if (novoStatus === 'ATENDIDA' && typeof tickets.finalizarAtendimento === 'function') {
+        return this.finalizarAtendimento({
+          senhaId: id,
+          atendenteId: actor?.id,
+          perfil: actor?.perfil,
+          ipOrigem: actor?.ipOrigem ?? null,
+        })
+      }
+
+      if (novoStatus === 'NAO_COMPARECEU' && typeof tickets.registrarNaoCompareceu === 'function') {
+        return this.registrarNaoCompareceu({
+          senhaId: id,
+          atendenteId: actor?.id,
+          perfil: actor?.perfil,
+          ipOrigem: actor?.ipOrigem ?? null,
+        })
+      }
+
+      if (novoStatus === 'DESCARTADA' && actor?.perfil !== PERFIS.GESTOR) {
+        throw new ForbiddenError('Apenas o gestor pode descartar senhas.')
       }
 
       const fields = { status: novoStatus }
@@ -418,4 +491,4 @@ export function createTicketService({
   }
 }
 
-export const ticketService = createTicketService()
+export const ticketService = createTicketService({ expedientes: expedienteService })

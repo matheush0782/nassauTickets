@@ -1,12 +1,12 @@
 /*
  * Camada de comunicacao com o backend (API REST + JSON).
  *
- * - Se VITE_API_URL estiver definida (ex.: http://localhost:3000/api),
+ * - Se VITE_API_URL estiver definida (ex.: http://localhost:3001/api),
  *   todas as chamadas sao feitas via fetch para o backend real.
  * - Caso contrario, usa o simulador local (services/simulador.js),
  *   permitindo desenvolver e testar o frontend sem o backend.
  *
- * O contrato esperado de cada rota esta documentado em frontend/README.md.
+ * O contrato esperado de cada rota esta documentado em docs/api-contract.md.
  */
 import * as simulador from './simulador.js'
 
@@ -41,7 +41,7 @@ async function requisicao(caminho, opcoes = {}) {
   }
   const corpo = await resposta.json().catch(() => null)
   if (!resposta.ok) {
-    throw new Error(corpo?.mensagem ?? `Erro ${resposta.status} ao comunicar com o servidor.`)
+    throw new Error(corpo?.mensagem ?? corpo?.erro ?? `Erro ${resposta.status} ao comunicar com o servidor.`)
   }
   return corpo
 }
@@ -52,83 +52,94 @@ async function simular(fn, ...args) {
 }
 
 /* -------- Totem -------- */
-export function emitirSenha(tipo) {
-  return usandoSimulador
-    ? simular(simulador.emitirSenha, tipo)
-    : requisicao('/senhas', { method: 'POST', body: { tipo } })
+export async function emitirSenha(tipo) {
+  if (usandoSimulador) return simular(simulador.emitirSenha, tipo)
+  const res = await requisicao('/senhas', { method: 'POST', body: { tipo } })
+  return res.dados?.senha ?? res.senha
 }
 
 /* -------- Painel -------- */
-export function listarUltimasChamadas() {
-  return usandoSimulador
-    ? simular(simulador.listarUltimasChamadas, 5)
-    : requisicao('/painel/ultimas-chamadas?limite=5')
+export async function listarUltimasChamadas() {
+  if (usandoSimulador) return simular(simulador.listarUltimasChamadas, 5)
+  const res = await requisicao('/painel/ultimas-chamadas?limite=5')
+  return res.dados?.chamadas ?? res.chamadas ?? []
 }
 
 /* -------- Terminal do atendente -------- */
-export function resumoFila() {
-  return usandoSimulador ? simular(simulador.resumoFila) : requisicao('/fila/resumo')
+export async function resumoFila() {
+  if (usandoSimulador) return simular(simulador.resumoFila)
+  const res = await requisicao('/fila/resumo')
+  return res.dados ?? res
 }
 
-export function atendimentoAtual(guiche) {
-  return usandoSimulador
-    ? simular(simulador.atendimentoAtual, guiche)
-    : requisicao(`/guiches/${guiche}/atendimento-atual`)
+export async function atendimentoAtual(guiche) {
+  if (usandoSimulador) return simular(simulador.atendimentoAtual, guiche)
+  const res = await requisicao(`/guiches/${guiche}/atendimento-atual`)
+  return res.dados?.senha ?? res.senha ?? null
 }
 
-export function chamarProxima(guiche, atendente) {
-  return usandoSimulador
-    ? simular(simulador.chamarProxima, { guiche, atendente })
-    : requisicao('/atendimentos/chamar-proxima', { method: 'POST', body: { guiche } })
+export async function chamarProxima(guiche, atendente) {
+  if (usandoSimulador) return simular(simulador.chamarProxima, { guiche, atendente })
+  const res = await requisicao('/atendimentos/chamar-proxima', { method: 'POST', body: { guiche } })
+  return res.dados?.senha ?? res.senha
 }
 
-export function chamarNovamente(id) {
-  return usandoSimulador
-    ? simular(simulador.chamarNovamente, id)
-    : requisicao(`/senhas/${id}/chamar-novamente`, { method: 'POST' })
+export async function chamarNovamente(id) {
+  if (usandoSimulador) return simular(simulador.chamarNovamente, id)
+  const res = await requisicao(`/senhas/${id}/chamar-novamente`, { method: 'POST' })
+  return res.dados?.senha ?? res.senha
 }
 
-export function iniciarAtendimento(id) {
-  return usandoSimulador
-    ? simular(simulador.iniciarAtendimento, id)
-    : requisicao(`/senhas/${id}/iniciar`, { method: 'POST' })
+export async function iniciarAtendimento(id) {
+  if (usandoSimulador) return simular(simulador.iniciarAtendimento, id)
+  const res = await requisicao(`/senhas/${id}/iniciar`, { method: 'POST' })
+  return res.dados?.senha ?? res.senha
 }
 
-export function finalizarAtendimento(id) {
-  return usandoSimulador
-    ? simular(simulador.finalizarAtendimento, id)
-    : requisicao(`/senhas/${id}/finalizar`, { method: 'POST' })
+export async function finalizarAtendimento(id) {
+  if (usandoSimulador) return simular(simulador.finalizarAtendimento, id)
+  const res = await requisicao(`/senhas/${id}/finalizar`, { method: 'POST' })
+  return res.dados?.senha ?? res.senha
 }
 
-export function registrarNaoComparecimento(id) {
-  return usandoSimulador
-    ? simular(simulador.registrarNaoComparecimento, id)
-    : requisicao(`/senhas/${id}/nao-compareceu`, { method: 'POST' })
+export async function registrarNaoComparecimento(id) {
+  if (usandoSimulador) return simular(simulador.registrarNaoComparecimento, id)
+  const res = await requisicao(`/senhas/${id}/nao-compareceu`, { method: 'POST' })
+  return res.dados?.senha ?? res.senha
 }
 
-export function encerrarExpediente() {
-  return usandoSimulador
-    ? simular(simulador.encerrarExpediente)
-    : requisicao('/expediente/encerrar', { method: 'POST' })
+export async function encerrarExpediente() {
+  if (usandoSimulador) return simular(simulador.encerrarExpediente)
+  const res = await requisicao('/expediente/encerrar', { method: 'POST' })
+  return res.dados ?? res
 }
 
-export function reabrirExpediente() {
-  return usandoSimulador
-    ? simular(simulador.reabrirExpediente)
-    : requisicao('/expediente/reabrir', { method: 'POST' })
+export async function reabrirExpediente() {
+  if (usandoSimulador) return simular(simulador.reabrirExpediente)
+  const res = await requisicao('/expediente/reabrir', { method: 'POST' })
+  return res.dados ?? res
 }
 
-export function consultarExpediente() {
-  return usandoSimulador ? simular(simulador.consultarExpediente) : requisicao('/expediente')
+export async function consultarExpediente() {
+  if (usandoSimulador) return simular(simulador.consultarExpediente)
+  const res = await requisicao('/expediente')
+  return res.dados ?? res
 }
 
 /* -------- Login -------- */
 export async function login(usuario, senha) {
-  const dados = usandoSimulador
+  const bruto = usandoSimulador
     ? await simular(simulador.login, usuario, senha)
     : await requisicao('/auth/login', { method: 'POST', body: { usuario, senha } })
-  sessionStorage.setItem(simulador.CHAVE_SESSAO, JSON.stringify(dados))
-  return dados
+  const payload = bruto.dados ?? bruto
+  const sessao = {
+    token: payload.token,
+    usuario: payload.usuario?.login ?? payload.usuario,
+    nome: payload.nome ?? payload.usuario?.nome,
+    perfil: String(payload.perfil ?? payload.usuario?.perfil ?? '').toUpperCase(),
+  }
+  sessionStorage.setItem(simulador.CHAVE_SESSAO, JSON.stringify(sessao))
+  return sessao
 }
 
 export function logout() {
@@ -144,8 +155,8 @@ export function sessaoAtual() {
 }
 
 /* -------- Relatorios -------- */
-export function listarSenhasDoPeriodo(periodo, referencia) {
-  return usandoSimulador
-    ? simular(simulador.listarSenhasDoPeriodo, periodo, referencia)
-    : requisicao(`/relatorios/senhas?periodo=${periodo}&referencia=${referencia}`)
+export async function listarSenhasDoPeriodo(periodo, referencia) {
+  if (usandoSimulador) return simular(simulador.listarSenhasDoPeriodo, periodo, referencia)
+  const res = await requisicao(`/relatorios/senhas?periodo=${periodo}&referencia=${referencia}`)
+  return res.dados?.senhas ?? res.senhas ?? []
 }

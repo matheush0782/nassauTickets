@@ -11,7 +11,12 @@
     "db:init": "node src/database/init.js",
     "db:seed": "node src/database/seed.js",
     "test": "node --test tests/api.test.js tests/security-queue.test.js tests/expediente-compat.test.js",
-    "test:mysql": "node --test tests/mysql-integration.test.js"
+    "test:mysql": "node --test tests/mysql-integration.test.js",
+    "test:estados": "node --test tests/estados.test.mjs",
+    "test:prioridade": "node --test tests/prioridade.test.mjs",
+    "test:expediente": "node --test tests/expediente.test.mjs",
+    "test:integracao": "node --test tests/integracao-regras.test.mjs",
+    "test:dev2": "node --test tests/estados.test.mjs tests/prioridade.test.mjs tests/expediente.test.mjs tests/integracao-regras.test.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

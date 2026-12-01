@@ -1,6 +1,7 @@
 import { ConflictError } from '../errors/AppError.js'
 import { auditRepository } from '../repositories/auditRepository.js'
 import { expedienteRepository } from '../repositories/expedienteRepository.js'
+import { domainIntegrations } from './domainAdapter.js'
 
 function mapExpediente(row) {
   if (!row) return null
@@ -24,22 +25,28 @@ function mapExpediente(row) {
  * Servico de persistencia do expediente diario (Dev 1).
  *
  * Ponto de integracao com o Desenvolvedor 2 (src/domain/expediente.mjs):
- * Pode receber um adapter `domainExpediente` (ex.: { verificarSituacao })
+ * Pode receber um adapter `domainExpediente` (ex.: { verificarSituacao, estaAberto })
  * para combinar a regra de horario (07h-17h, fuso America/Recife) com o
  * estado persistido em `expediente_diario`.
+ *
+ * Para testes, injete um controle de expediente customizado via factory:
+ *   createExpedienteService({ domainExpediente: customControle })
  */
 export function createExpedienteService({
   expedientes = expedienteRepository,
   audit = auditRepository,
-  domainExpediente = null,
+  domainExpediente,
 } = {}) {
+  // Usa o controle do domainIntegrations apenas se não for passado explicitamente
+  const controleExpediente = domainExpediente ?? domainIntegrations.controleExpediente
+
   return {
     async consultarExpediente({ dataReferencia = null } = {}) {
       const row = await expedientes.getOrCreateDia(dataReferencia)
       const mapped = mapExpediente(row)
 
-      if (domainExpediente?.estaAberto) {
-        const resHorario = domainExpediente.estaAberto()
+      if (controleExpediente?.estaAberto) {
+        const resHorario = controleExpediente.estaAberto()
         const abertoHorario = typeof resHorario === 'boolean' ? resHorario : Boolean(resHorario?.aberto)
         const motivoHorario = typeof resHorario === 'object' ? resHorario?.motivo : null
         const aberto = !mapped.encerradoManualmente && abertoHorario
@@ -54,8 +61,8 @@ export function createExpedienteService({
         }
       }
 
-      if (domainExpediente?.verificarSituacao) {
-        const situacao = domainExpediente.verificarSituacao(mapped)
+      if (controleExpediente?.verificarSituacao) {
+        const situacao = controleExpediente.verificarSituacao(mapped)
         return { ...mapped, ...situacao }
       }
 
@@ -109,6 +116,12 @@ export function createExpedienteService({
 
       const mapped = mapExpediente(result.expediente)
 
+      // Verifica se o expediente efetivamente esta aberto com o horario real
+      const expedienteStatus = controleExpediente?.estaAberto?.()
+      const abertoReal = typeof expedienteStatus === 'boolean'
+        ? expedienteStatus
+        : !mapped.encerradoManualmente
+
       await audit.registrarEvento({
         usuarioId: actor?.id ?? null,
         acao: 'EXPEDIENTE_REABERTO',
@@ -120,7 +133,7 @@ export function createExpedienteService({
 
       return {
         ...mapped,
-        expedienteAberto: true,
+        expedienteAberto: abertoReal,
       }
     },
   }
