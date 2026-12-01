@@ -27,24 +27,38 @@ if (missingModules.length > 0 && process.env.NODE_ENV !== 'test') {
   )
 }
 
-const controleExpedientePadrao = expedienteMod?.ControleExpediente
-  ? new expedienteMod.ControleExpediente()
-  : null
+/**
+ * Cria as integrações de domínio com opções personalizadas.
+ * Útil para testes que precisam injetar um horário controlado.
+ *
+ * @param {Object} [opcoes]
+ * @param {() => Date} [opcoes.agora] - Função que retorna a data/hora atual.
+ * @param {string} [opcoes.fusoHorario] - Fuso horário IANA (padrão: America/Recife).
+ * @returns {Object} Integrações de domínio compatíveis com o padrão.
+ */
+export function createDomainIntegrations({ agora, fusoHorario } = {}) {
+  const controleExpediente = expedienteMod?.ControleExpediente
+    ? new expedienteMod.ControleExpediente({ agora, fusoHorario })
+    : null
+
+  return {
+    hasEstados: Boolean(estadosMod?.podeTransitar),
+    hasPrioridade: Boolean(prioridadeMod?.ordemDeBusca),
+    hasExpediente: Boolean(controleExpediente),
+    missingModules,
+
+    podeTransitar: estadosMod?.podeTransitar || null,
+    ordemDeBusca: prioridadeMod?.ordemDeBusca || null,
+    controleExpediente,
+    verificarExpedienteAberto: controleExpediente
+      ? () => controleExpediente.estaAberto()
+      : null,
+  }
+}
 
 /**
  * Carrega os modulos de dominio do Desenvolvedor 2 (`estados.mjs`,
  * `prioridade.mjs`, `expediente.mjs`) quando presentes em `backend/src/domain/`.
+ * Usa horário real (new Date()) para produção.
  */
-export const domainIntegrations = {
-  hasEstados: Boolean(estadosMod?.podeTransitar),
-  hasPrioridade: Boolean(prioridadeMod?.ordemDeBusca),
-  hasExpediente: Boolean(controleExpedientePadrao),
-  missingModules,
-
-  podeTransitar: estadosMod?.podeTransitar || null,
-  ordemDeBusca: prioridadeMod?.ordemDeBusca || null,
-  controleExpediente: controleExpedientePadrao,
-  verificarExpedienteAberto: controleExpedientePadrao
-    ? () => controleExpedientePadrao.estaAberto()
-    : null,
-}
+export const domainIntegrations = createDomainIntegrations()

@@ -17,9 +17,17 @@ import { createHealthRoutes } from '../src/routes/healthRoutes.js'
 import { createTicketRoutes } from '../src/routes/ticketRoutes.js'
 import { createUserRoutes } from '../src/routes/userRoutes.js'
 import { createAuthService } from '../src/services/authService.js'
+import { createDomainIntegrations } from '../src/services/domainAdapter.js'
+import { createExpedienteService } from '../src/services/expedienteService.js'
 import { createGuicheService } from '../src/services/guicheService.js'
 import { createTicketService } from '../src/services/ticketService.js'
 import { createUserService } from '../src/services/userService.js'
+
+/**
+ * Horario simulado para testes: 10h00 no fuso America/Recife (dentro do expediente 7h-17h).
+ * America/Recife esta em UTC-3 em novembro.
+ */
+const HORARIO_SIMULADO = new Date('2026-11-28T10:00:00.000-03:00')
 
 function createInMemoryRepos() {
   const gestorHash = bcrypt.hashSync('gestor123', 4)
@@ -213,7 +221,53 @@ function createInMemoryRepos() {
     },
   }
 
-  return { userRepo, guicheRepo, ticketRepo, auditRepo }
+  // Repositorio em memoria de expediente para isolamento dos testes
+  const expedientesStore = new Map()
+
+  const expedienteRepo = {
+    async getOrCreateDia(dataReferencia = '2026-11-28') {
+      let exp = expedientesStore.get(dataReferencia)
+      if (!exp) {
+        exp = {
+          data_referencia: dataReferencia,
+          encerrado_manualmente: 0,
+          encerrado_em: null,
+          encerrado_por: null,
+          reaberto_em: null,
+          reaberto_por: null,
+          ultimo_tipo_chamado: null,
+          criado_em: new Date().toISOString(),
+          atualizado_em: new Date().toISOString(),
+        }
+        expedientesStore.set(dataReferencia, exp)
+      }
+      return exp
+    },
+    async encerrarDia({ dataReferencia = '2026-11-28', usuarioId = null } = {}) {
+      const exp = await expedienteRepo.getOrCreateDia(dataReferencia)
+      if (exp.encerrado_manualmente) {
+        return { error: 'ALREADY_CLOSED', expediente: exp, descartadas: 0 }
+      }
+      exp.encerrado_manualmente = 1
+      exp.encerrado_em = new Date().toISOString()
+      exp.encerrado_por = usuarioId
+      exp.atualizado_em = new Date().toISOString()
+      return { error: null, expediente: exp, descartadas: 0 }
+    },
+    async reabrirDia({ dataReferencia = '2026-11-28', usuarioId = null } = {}) {
+      const exp = await expedienteRepo.getOrCreateDia(dataReferencia)
+      if (!exp.encerrado_manualmente) {
+        return { error: 'NOT_CLOSED', expediente: exp }
+      }
+      exp.encerrado_manualmente = 0
+      exp.reaberto_em = new Date().toISOString()
+      exp.reaberto_por = usuarioId
+      exp.atualizado_em = new Date().toISOString()
+      return { error: null, expediente: exp }
+    },
+  }
+
+  return { userRepo, guicheRepo, ticketRepo, auditRepo, expedienteRepo }
 }
 
 describe('nassauTickets API REST, autenticacao e controle de acesso (Desenvolvedor 1)', () => {
@@ -224,8 +278,13 @@ describe('nassauTickets API REST, autenticacao e controle de acesso (Desenvolved
   let atendenteToken
 
   before(async () => {
-    const { userRepo, guicheRepo, ticketRepo, auditRepo } = createInMemoryRepos()
+    const { userRepo, guicheRepo, ticketRepo, auditRepo, expedienteRepo } = createInMemoryRepos()
     const jwtSecret = 'test-secret-key'
+
+    // Criar integroes de dominio com horrio simulado para testes
+    const domainTest = createDomainIntegrations({
+      agora: () => HORARIO_SIMULADO,
+    })
 
     const authMiddleware = createAuthMiddleware({
       findUserById: (id) => userRepo.findById(id),
@@ -239,7 +298,19 @@ describe('nassauTickets API REST, autenticacao e controle de acesso (Desenvolved
     })
     const userSvc = createUserService({ users: userRepo, audit: auditRepo, saltRounds: 4 })
     const guicheSvc = createGuicheService({ guiches: guicheRepo, audit: auditRepo })
-    const ticketSvc = createTicketService({ tickets: ticketRepo, audit: auditRepo })
+
+    // Criar expedienteService com o mesmo controle de expediente
+    const expedienteSvc = createExpedienteService({
+      expedientes: expedienteRepo,
+      domainExpediente: domainTest.controleExpediente,
+    })
+
+    const ticketSvc = createTicketService({
+      tickets: ticketRepo,
+      audit: auditRepo,
+      expedientes: expedienteSvc,
+      domain: domainTest,
+    })
 
     const app = createApp({
       healthRouter: createHealthRoutes({
@@ -258,7 +329,7 @@ describe('nassauTickets API REST, autenticacao e controle de acesso (Desenvolved
         auth: authMiddleware,
       }),
       ticketRouter: createTicketRoutes({
-        controller: createTicketController({ service: ticketSvc }),
+        controller: createTicketController({ service: ticketSvc, expedientes: expedienteSvc }),
         auth: authMiddleware,
       }),
       auditRouter: createAuditRoutes({
