@@ -1,4 +1,6 @@
 import { query, withTransaction } from '../config/database.js'
+import { FUSO_HORARIO } from '../domain/expediente.mjs'
+import { ordemDeBusca as ordemDeBuscaOficial } from '../domain/prioridade.mjs'
 
 const SENHA_SELECT = `
   SELECT s.id, s.codigo, s.tipo, s.data_referencia, s.sequencial, s.status,
@@ -12,19 +14,61 @@ const SENHA_SELECT = `
   LEFT JOIN usuarios u ON u.id = s.atendente_id
 `
 
-function defaultOrdemDeBusca(ultimoTipo) {
-  if (ultimoTipo === 'SP') return ['SE', 'SG', 'SP']
-  return ['SP', 'SE', 'SG']
+/**
+ * Formata a data local (YYYY-MM-DD) no fuso oficial do sistema (America/Recife).
+ *
+ * RN03/RN19: a data de referencia do dia — chave de `expediente_diario`, filtro
+ * da fila e prefixo YYMMDD do codigo da senha — deve seguir o fuso do
+ * laboratorio. A implementacao anterior usava `getFullYear()/getMonth()/getDate()`,
+ * que depende do fuso configurado na maquina servidor e diverge do fuso oficial
+ * sempre que o servidor nao estiver em UTC-3.
+ *
+ * @param {Date}   [data=new Date()]
+ * @param {string} [fusoHorario=FUSO_HORARIO]
+ * @returns {string} Data no formato YYYY-MM-DD.
+ */
+export function formatarDataReferencia(data = new Date(), fusoHorario = FUSO_HORARIO) {
+  const partes = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: fusoHorario,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(data)
+
+  const ano = partes.find((p) => p.type === 'year').value
+  const mes = partes.find((p) => p.type === 'month').value
+  const dia = partes.find((p) => p.type === 'day').value
+  return `${ano}-${mes}-${dia}`
 }
 
 /**
- * Formata uma data local YYYY-MM-DD e gera codigo no padrao YYMMDD-PPSQ.
+ * Descarta as senhas pendentes percorrendo **apenas transicoes validas** da
+ * maquina de estados oficial (RN21):
+ *
+ *   EMITIDA -> AGUARDANDO -> DESCARTADA
+ *
+ * A versao anterior descartava direto de `EMITIDA` para `DESCARTADA`, uma
+ * transicao inexistente no diagrama oficial de estados.
+ *
+ * @param {(sql: string, params: unknown[]) => Promise<{affectedRows?: number}>} executar
+ *   Adaptador de execucao (`query` do pool ou `connection.execute`).
+ * @param {string} dataReferencia - Data (YYYY-MM-DD) das senhas a descartar.
+ * @returns {Promise<number>} Quantidade de senhas efetivamente descartadas.
  */
-export function formatarDataReferencia(date = new Date()) {
-  const ano = String(date.getFullYear())
-  const mes = String(date.getMonth() + 1).padStart(2, '0')
-  const dia = String(date.getDate()).padStart(2, '0')
-  return `${ano}-${mes}-${dia}`
+export async function descartarPendentesComTransicoesValidas(executar, dataReferencia) {
+  await executar(
+    `UPDATE senhas
+     SET status = 'AGUARDANDO'
+     WHERE data_referencia = ? AND status = 'EMITIDA'`,
+    [dataReferencia],
+  )
+  const result = await executar(
+    `UPDATE senhas
+     SET status = 'DESCARTADA', fim_atendimento_em = NOW()
+     WHERE data_referencia = ? AND status = 'AGUARDANDO'`,
+    [dataReferencia],
+  )
+  return result?.affectedRows || 0
 }
 
 export function formatarCodigoSenha(dataReferencia, tipo, sequencial) {
@@ -63,11 +107,39 @@ export const ticketRepository = {
 
   /**
    * Cria uma nova senha com numeracao atomica (FOR UPDATE evita duplicacao).
+   *
+   * RN29: a verificacao do encerramento manual acontece DENTRO da mesma
+   * transacao que cria a senha. A transacao bloqueia (`FOR UPDATE`) a linha de
+   * `expediente_diario` do dia -- o mesmo lock usado por
+   * `reservarProximaSenha`, `reservarSenhaPorId` e `encerrarDia` -- de modo que
+   * uma emissao nunca pode ser confirmada depois de um encerramento manual
+   * concorrente (nem antes dele "escapar" do bloqueio).
+   *
+   * Retorna `{ error: 'EXPEDIENTE_ENCERRADO' }` quando o expediente do dia esta
+   * encerrado manualmente; caso contrario, retorna a senha criada.
    */
   async createTicket({ tipo, status = 'AGUARDANDO', dataReferencia = null }) {
     const refDate = dataReferencia || formatarDataReferencia()
 
-    const insertedId = await withTransaction(async (connection) => {
+    const resultado = await withTransaction(async (connection) => {
+      // 1. Bloqueia o expediente do dia (mesmo lock de chamada/encerramento).
+      await connection.execute(
+        `INSERT INTO expediente_diario (data_referencia) VALUES (?)
+         ON DUPLICATE KEY UPDATE data_referencia = data_referencia`,
+        [refDate],
+      )
+      const [expRows] = await connection.execute(
+        `SELECT encerrado_manualmente
+         FROM expediente_diario
+         WHERE data_referencia = ?
+         FOR UPDATE`,
+        [refDate],
+      )
+      if (expRows[0]?.encerrado_manualmente) {
+        return { error: 'EXPEDIENTE_ENCERRADO', insertedId: null }
+      }
+
+      // 2. Numeracao atomica do dia/tipo (bloqueio X evita codigo duplicado).
       const [rows] = await connection.execute(
         `SELECT COALESCE(MAX(sequencial), 0) AS ultimo
          FROM senhas
@@ -84,10 +156,12 @@ export const ticketRepository = {
          VALUES (?, ?, ?, ?, ?)`,
         [codigo, tipo, refDate, sequencial, status],
       )
-      return result.insertId
+      return { error: null, insertedId: result.insertId }
     })
 
-    return this.findById(insertedId)
+    if (resultado.error) return resultado
+
+    return this.findById(resultado.insertedId)
   },
 
   async list({
@@ -228,14 +302,19 @@ export const ticketRepository = {
   async reservarProximaSenha({
     guicheId,
     atendenteId,
-    resolverOrdemDeBusca = defaultOrdemDeBusca,
+    resolverOrdemDeBusca = ordemDeBuscaOficial,
   }) {
     const refDate = formatarDataReferencia()
 
     return withTransaction(async (connection) => {
-      // 1. Garante registro diario e bloqueia estado global de prioridade + expediente
+      // 0. Bloqueia o expediente do dia: este e o PRIMEIRO lock da transacao.
+      //    Ordem global de locks (evita deadlocks):
+      //    expediente_diario -> senhas -> guiches.
+      //    `ON DUPLICATE KEY UPDATE` (no-op) garante bloqueio X na linha existente
+      //    e mantem o read-modify-write de `ultimo_tipo_chamado` atomico.
       await connection.execute(
-        `INSERT IGNORE INTO expediente_diario (data_referencia) VALUES (?)`,
+        `INSERT INTO expediente_diario (data_referencia) VALUES (?)
+         ON DUPLICATE KEY UPDATE data_referencia = data_referencia`,
         [refDate],
       )
       const [expRows] = await connection.execute(
@@ -246,6 +325,18 @@ export const ticketRepository = {
         [refDate],
       )
       const exp = expRows[0]
+
+      // 1. RN28 - virada do dia: descarta senhas de dias anteriores que ficaram
+      //    na fila. Transicao valida AGUARDANDO -> DESCARTADA.
+      //    Executado DEPOIS do lock do expediente para manter a ordem global de
+      //    locks (expediente_diario -> senhas -> guiches) e evitar deadlocks.
+      await connection.execute(
+        `UPDATE senhas
+         SET status = 'DESCARTADA', fim_atendimento_em = NOW()
+         WHERE status = 'AGUARDANDO' AND data_referencia < ?`,
+        [refDate],
+      )
+
       if (exp?.encerrado_manualmente) {
         return { error: 'EXPEDIENTE_ENCERRADO' }
       }
@@ -322,14 +413,28 @@ export const ticketRepository = {
     const refDate = formatarDataReferencia()
 
     return withTransaction(async (connection) => {
+      // 0. Bloqueia o expediente do dia: este e o PRIMEIRO lock da transacao.
+      //    Ordem global de locks (evita deadlocks):
+      //    expediente_diario -> senhas -> guiches.
       await connection.execute(
-        `INSERT IGNORE INTO expediente_diario (data_referencia) VALUES (?)`,
+        `INSERT INTO expediente_diario (data_referencia) VALUES (?)
+         ON DUPLICATE KEY UPDATE data_referencia = data_referencia`,
         [refDate],
       )
       const [expRows] = await connection.execute(
         `SELECT encerrado_manualmente FROM expediente_diario WHERE data_referencia = ? FOR UPDATE`,
         [refDate],
       )
+
+      // RN28 - virada do dia: descarta senhas de dias anteriores que ficaram na fila.
+      // Executado DEPOIS do lock do expediente para manter a ordem global de locks.
+      await connection.execute(
+        `UPDATE senhas
+         SET status = 'DESCARTADA', fim_atendimento_em = NOW()
+         WHERE status = 'AGUARDANDO' AND data_referencia < ?`,
+        [refDate],
+      )
+
       if (expRows[0]?.encerrado_manualmente) {
         return { error: 'EXPEDIENTE_ENCERRADO' }
       }
@@ -494,19 +599,17 @@ export const ticketRepository = {
   },
 
   /**
-   * Descarta senhas pendentes (EMITIDA/AGUARDANDO -> DESCARTADA) para o dia informado.
+   * Descarta senhas pendentes (AGUARDANDO -> DESCARTADA) para o dia informado,
+   * percorrendo apenas transicoes validas da maquina de estados oficial (RN21).
    */
   async descartarSenhasPendentes({ dataReferencia = null } = {}) {
     const refDate = dataReferencia || formatarDataReferencia()
-
-    const result = await query(
-      `UPDATE senhas
-       SET status = 'DESCARTADA', fim_atendimento_em = NOW()
-       WHERE data_referencia = ? AND status IN ('EMITIDA', 'AGUARDANDO')`,
-      [refDate],
+    const descartadas = await descartarPendentesComTransicoesValidas(
+      (sql, params) => query(sql, params),
+      refDate,
     )
 
-    return { dataReferencia: refDate, descartadas: result.affectedRows || 0 }
+    return { dataReferencia: refDate, descartadas }
   },
 
   async updateById(id, fields) {

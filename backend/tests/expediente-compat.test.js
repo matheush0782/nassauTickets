@@ -20,11 +20,20 @@ import { createHealthRoutes } from '../src/routes/healthRoutes.js'
 import { createTicketRoutes } from '../src/routes/ticketRoutes.js'
 import { createUserRoutes } from '../src/routes/userRoutes.js'
 import { createAuthService } from '../src/services/authService.js'
+import { createDomainIntegrations } from '../src/services/domainAdapter.js'
 import { createExpedienteService } from '../src/services/expedienteService.js'
 import { createGuicheService } from '../src/services/guicheService.js'
 import { createTicketService } from '../src/services/ticketService.js'
 import { createUserService } from '../src/services/userService.js'
 import { mapAuditEvent, mapGuiche, mapTicket, mapUser } from '../src/utils/mappers.js'
+
+/**
+ * Horario simulado: 10h00 do dia 28/11/2026 no fuso America/Recife (UTC-3),
+ * dentro do expediente (07h-17h). Injetado via `createDomainIntegrations`
+ * para que a suite seja deterministica e nao dependa do horario em que a
+ * suite e executada (nem da alteracao do relogio do computador).
+ */
+const HORARIO_SIMULADO = new Date('2026-11-28T10:00:00.000-03:00')
 
 function createInMemoryEnv() {
   const gestorHash = bcrypt.hashSync('gestor123', 4)
@@ -231,9 +240,27 @@ describe('Expediente, tokens expirados, prioridade no servidor e aliases de comp
     const authSvc = createAuthService({ users: userRepo, audit: auditRepo, jwtConfig: { secret: jwtSecret, expiresIn: '1h' } })
     const userSvc = createUserService({ users: userRepo, audit: auditRepo, saltRounds: 4 })
     const guicheSvc = createGuicheService({ guiches: guicheRepo, audit: auditRepo })
-    const ticketSvc = createTicketService({ tickets: ticketRepo, audit: auditRepo, expedientes: null })
-    const expedienteSvc = createExpedienteService({ expedientes: expedienteRepo, audit: auditRepo })
-    const ticketSvcComExp = createTicketService({ tickets: ticketRepo, audit: auditRepo, expedientes: expedienteSvc })
+
+    // Integracoes de dominio oficiais do Dev 2 com horario simulado (10h00).
+    const domainTest = createDomainIntegrations({ agora: () => HORARIO_SIMULADO })
+
+    const ticketSvc = createTicketService({
+      tickets: ticketRepo,
+      audit: auditRepo,
+      expedientes: null,
+      domain: domainTest,
+    })
+    const expedienteSvc = createExpedienteService({
+      expedientes: expedienteRepo,
+      audit: auditRepo,
+      domainExpediente: domainTest.controleExpediente,
+    })
+    const ticketSvcComExp = createTicketService({
+      tickets: ticketRepo,
+      audit: auditRepo,
+      expedientes: expedienteSvc,
+      domain: domainTest,
+    })
 
     const ticketCtrl = createTicketController({ service: ticketSvcComExp, expedientes: expedienteSvc })
 
