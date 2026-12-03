@@ -1,88 +1,202 @@
-# nassauTickets
+# nassauTickets — Sistema de Controle de Atendimento
 
-## Descrição
-O **nassauTickets** é um sistema web para gestão, emissão e controle de ingressos e eventos da UNINASSAU. O sistema oferece uma solução centralizada para que organizadores possam cadastrar eventos, gerenciar lotes e validar a entrada de participantes, enquanto os usuários conseguem navegar pelo catálogo, reservar ou adquirir ingressos e acessar seus bilhetes digitais de forma rápida e intuitiva.
+Sistema web para organizar o atendimento presencial de um laboratório de análises clínicas por meio da emissão de senhas, gerenciamento de filas, chamadas em guichês e acompanhamento de indicadores.
 
 ## Objetivo
-* **Facilitar o acesso a eventos:** Simplificar o processo de compra/reserva e acesso a ingressos digitais pelos alunos e participantes.
-* **Automação para organizadores:** Prover ferramentas administrativas para criação de eventos, controle de capacidade de público, emissão de lotes e acompanhamento de vendas.
-* **Validação eficiente:** Oferecer um mecanismo prático de verificação e *check-in* de ingressos na portaria/entrada do evento.
-* **Prática Acadêmica:** Aplicar conceitos e práticas ágeis de engenharia de software (como o Scrum) no desenvolvimento de uma aplicação real.
 
-## Tecnologias Utilizadas
-* **Linguagem / Backend:** Node.js
-* **Frontend:** HTML5, CSS3, JavaScript (React)
-* **Banco de Dados:** MySQL
-* **Controle de Versão:** Git & GitHub
+Reduzir a desorganização da fila e apoiar os atendentes no fluxo de atendimento, com prioridade configurável por tipo de senha, registro das etapas e histórico para auditoria e relatórios.
 
-## Visão geral do Sistema
-O sistema é dividido em dois módulos principais:
+## Funcionalidades
 
-1. **Módulo do Usuário / Participante:**
-   * Cadastro e autenticação de usuários.
-   * Consulta ao catálogo de eventos disponíveis.
-   * Seleção e aquisição/reserva de ingressos.
-   * Painel "Meus Ingressos" para visualização dos bilhetes gerados.
+- Emissão anônima de senhas no totem: **SP** (Prioritária), **SG** (Geral) e **SE** (Retirada de Exames).
+- Numeração no formato `YYMMDD-PPSQ`, com sequência diária por tipo.
+- Login de atendentes e controle de acesso por perfil (**atendente** e **gestor**).
+- Seleção, ocupação e liberação de guichês.
+- Chamada da próxima senha, rechamada, início e finalização do atendimento e registro de não comparecimento.
+- Priorização e alternância de chamadas: SP → SE/SG → SP, com preferência de SE sobre SG e ordem FIFO dentro de cada tipo.
+- Painel público com as cinco últimas chamadas, atualização automática e anúncio por voz.
+- Controle de expediente das 7h às 17h, encerramento/reabertura manual pelo gestor e descarte das senhas que permanecerem na fila no encerramento.
+- Relatórios diários e mensais, por tipo, detalhados, de tempo médio, auditoria e desempenho.
+- Cadastros administrativos de atendentes e guichês, com ativação/desativação.
 
-2. **Módulo Administrativo / Organizador:**
-   * Gerenciamento e cadastro de novos eventos (data, local, descrição, imagem).
-   * Configuração de lotes e quantidade de ingressos.
-   * Módulo de validação/check-in de bilhetes.
-   * Relatórios e indicadores de público por evento.
+Consulte [requisitos](docs/requirements/requisitos.md), [regras de negócio](docs/requirements/regras-de-negocio.md), [casos de uso](docs/requirements/casos-de-uso.md) e [status das funcionalidades](docs/requirements/status-funcionalidades.md) para detalhes e ressalvas de implementação.
 
-## Membros
-| Nome | Matrícula |  Papel  | 
-|----------------|-----------|---------------| 
-| Matheus Henrique | 01807287 | Scrum Master  | 
-| Matheus Kastberg | 01816352 | Desenvolvedor | 
-| Samuel Nikolas | 01786531 | Documentador e Desenvolvedor| 
-| Vagner Henrique | 01813729 | Desenvolvedor | 
-| Mario Adriano | 01699703 | Testador e Documentador |
+## Tecnologias
 
-## Instalação
+| Camada | Tecnologia |
+|---|---|
+| Frontend | React 19, Vite 8, JavaScript, HTML e CSS |
+| Backend | Node.js 22 ou superior, Express 4 |
+| Persistência | MySQL 8, driver `mysql2` |
+| Autenticação | JWT e hash de senhas com bcrypt |
+| Qualidade | Node.js Test Runner e ESLint |
+| Versionamento | Git e GitHub |
 
-**Pré-requisitos**
+As versões e dependências efetivas estão declaradas em `frontend/package.json` e `backend/package.json`.
 
-Antes de executar o projeto, é necessário ter instalado:
+## Arquitetura
 
-- "Node.js" (https://nodejs.org/) — versão compatível com o projeto.
-- npm, que é instalado junto com o Node.js.
-- Git, para clonar o repositório.
+A aplicação é organizada em dois projetos:
 
-1. Clonar o repositório
+- **Frontend (`frontend/`)**: interface React com páginas para início, totem, painel, login, terminal de atendimento, relatórios e cadastros. O acesso à API fica em `src/services/api.js`; há um simulador local para demonstração sem API.
+- **Backend (`backend/`)**: API REST em Express. As rotas encaminham requisições para controllers, services e repositories. Os módulos `src/domain/` concentram a máquina de estados, a prioridade da fila e as regras de expediente.
+- **Banco MySQL**: persistência de usuários, guichês, senhas, auditoria e expediente diário, definida em `backend/database/schema.sql`.
 
-Abra o terminal e execute:
+Fluxo simplificado:
 
+```text
+Navegador (React/Vite)
+        |
+        | HTTP / JSON + JWT nas rotas protegidas
+        v
+API REST (Node.js / Express)
+        |
+        +--> Rotas e middlewares
+        +--> Controllers
+        +--> Services <--> Regras de domínio
+        +--> Repositories
+                    |
+                    v
+                MySQL 8
+```
+
+Contrato e endpoints: [docs/api-contract.md](docs/api-contract.md).
+
+## Estrutura do repositório
+
+```text
+backend/
+  database/             # schema, seed e migrations
+  src/
+    config/             # ambiente e conexão
+    controllers/        # camada HTTP
+    domain/             # estados, prioridade e expediente
+    middlewares/        # autenticação e erros
+    repositories/       # persistência MySQL
+    routes/             # endpoints REST
+    services/           # regras de aplicação
+  tests/                # testes automatizados
+frontend/
+  src/
+    components/         # componentes reutilizáveis
+    hooks/              # atualização automática e áudio
+    pages/              # telas
+    services/           # API e simulador
+    utils/              # formatação
+docs/
+  mer/                  # modelo entidade-relacionamento
+  models/uml/           # diagramas UML
+  requirements/         # requisitos e regras
+  tests/                # plano e relatórios de testes
+```
+
+## Pré-requisitos
+
+- Git.
+- Node.js **22 ou superior** e npm.
+- MySQL **8.0** (necessário para executar o backend integrado).
+- Navegador atualizado.
+
+## Instalação e execução
+
+### 1. Clonar o projeto
+
+```bash
 git clone https://github.com/matheush0782/nassauTickets.git
-
-Entre na pasta do projeto:
-
 cd nassauTickets
+```
 
-O repositório pode ser clonado diretamente pelo GitHub utilizando HTTPS.
+### 2. Configurar o banco e o backend
 
-2. Acessar o frontend
+Crie um banco MySQL e um usuário de aplicação com permissões apenas sobre esse banco. O schema cria/usa o banco `nassau_tickets`; ajuste a configuração conforme seu ambiente.
 
-Entre na pasta do frontend:
+```bash
+cd backend
+npm ci
+```
 
+Copie `.env.example` para `.env` e preencha as variáveis locais necessárias, principalmente `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` e `JWT_SECRET`. Não compartilhe nem versione o arquivo `.env`.
+
+No terminal MySQL, execute o schema e os dados iniciais, ou use os scripts do projeto:
+
+```bash
+npm run db:init
+npm run db:seed
+```
+
+Inicie a API:
+
+```bash
+npm start
+```
+
+Por padrão, a API utiliza a porta **3001**. A verificação de saúde fica em `http://localhost:3001/api/health`.
+
+### 3. Configurar e iniciar o frontend
+
+Em outro terminal, a partir da raiz do repositório:
+
+```bash
 cd frontend
+npm ci
+```
 
-3. Instalar as dependências
+Copie `.env.example` para `.env` e configure `VITE_API_URL=http://localhost:3001/api` para conectar à API real. Sem essa variável, o frontend utiliza o modo de simulação local.
 
-Execute:
-
-npm install
-
-O comando instala as dependências necessárias definidas no "package.json", incluindo React, React DOM e Vite.
-
-Execução
-
-Após a instalação, ainda dentro da pasta "frontend", execute:
-
+```bash
 npm run dev
+```
 
-O Vite iniciará o servidor de desenvolvimento e exibirá no terminal o endereço local para acessar a aplicação. Normalmente, o endereço utilizado é:
+Abra o endereço informado pelo Vite (normalmente `http://localhost:5173`).
 
-http://localhost:5173
+### 4. Comandos úteis
 
-Abra o endereço informado pelo terminal em um navegador.
+Backend (executar dentro de `backend/`):
+
+| Comando | Finalidade |
+|---|---|
+| `npm start` | Inicia a API |
+| `npm run dev` | Inicia a API com reinicialização ao alterar arquivos |
+| `npm test` | Executa a suíte padrão |
+| `npm run test:estados` | Testa a máquina de estados |
+| `npm run test:prioridade` | Testa a seleção e alternância da fila |
+| `npm run test:expediente` | Testa horário e encerramento do expediente |
+| `npm run test:dev2` | Executa testes de regras e integração |
+| `npm run test:mysql` | Executa testes de integração/concor­rência com MySQL de teste isolado |
+| `npm run db:init` / `npm run db:seed` | Inicializa schema e dados de demonstração |
+
+Frontend (executar dentro de `frontend/`):
+
+| Comando | Finalidade |
+|---|---|
+| `npm run lint` | Executa ESLint |
+| `npm run build` | Gera a versão de produção em `dist/` |
+| `npm run preview` | Pré-visualiza a versão de produção |
+
+**Atenção aos testes MySQL:** não use o banco principal nem o usuário `root`. As suítes exigem usuário exclusivo de teste e bancos descartáveis com sufixo `_test`; consulte os comentários de segurança em `backend/.env.example` e `backend/tests/helpers/segurancaBanco.js`. Dois cenários de rollback podem ser marcados como ignorados se o servidor MySQL não estiver configurado com `log_bin_trust_function_creators=1` ou `skip-log-bin`.
+
+## Documentação
+
+- [Requisitos funcionais e não funcionais](docs/requirements/requisitos.md)
+- [Regras de negócio](docs/requirements/regras-de-negocio.md)
+- [Casos de uso](docs/requirements/casos-de-uso.md)
+- [Contrato da API](docs/api-contract.md)
+- [Modelo entidade-relacionamento (MER)](docs/mer/mer.md)
+- [Diagramas UML](docs/models/uml/)
+- [Plano de testes](docs/tests/plano-de-testes.md)
+- [Relatório de execução dos testes](docs/tests/relatorio-execucao.md)
+- [Mockups das telas](docs/mockups/README.md)
+
+## Integrantes
+
+| Integrante | Responsabilidade registrada no projeto |
+|---|---|
+| Matheus Henrique | Scrum Master |
+| Matheus Kastberg | Desenvolvedor |
+| Samuel Nikolas | Documentador e Desenvolvedor |
+| Vagner Henrique | Desenvolvedor |
+| Mario Adriano | Testador e Documentador |
+
+## Segurança e configuração
+
+Credenciais, tokens e arquivos `.env` são locais e não devem ser publicados. Os exemplos de configuração estão em `.env.example`; substitua valores de demonstração por segredos próprios antes de executar em ambiente real. O projeto não deve ser exposto à internet sem configuração adequada de HTTPS, CORS, credenciais e permissões do banco.
