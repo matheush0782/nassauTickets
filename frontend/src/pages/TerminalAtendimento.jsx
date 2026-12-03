@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   atendimentoAtual,
   chamarNovamente,
@@ -6,6 +6,9 @@ import {
   encerrarExpediente,
   finalizarAtendimento,
   iniciarAtendimento,
+  liberarGuiche,
+  listarGuiches,
+  ocuparGuiche,
   reabrirExpediente,
   registrarNaoComparecimento,
   resumoFila,
@@ -18,38 +21,212 @@ import Mensagem from '../components/Mensagem.jsx'
 import { STATUS_SENHA, TIPOS_SENHA, formatarHora } from '../utils/formatacao.js'
 import './TerminalAtendimento.css'
 
-const GUICHES = [1, 2, 3, 4, 5]
-
 /*
  * Terminal do Agente Atendente (AA) no guiche.
- * Fluxo: Chamar proxima -> (Chamar novamente) -> Iniciar -> Finalizar
+ *
+ * Fluxo: selecionar guiche cadastrado -> ocupar -> Chamar proxima ->
+ * (Chamar novamente) -> Iniciar -> Finalizar.
  * Apos a segunda chamada sem comparecimento: Registrar "Nao compareceu".
+ *
+ * Os guiches vem de GET /api/guiches?ativos=true; o ID usado nas demais
+ * rotas e o ID real do banco (nunca o numero exibido ao usuario).
+ * O atendente pode liberar ou trocar de guiche quando nao ha atendimento
+ * ativo, e o guiche e liberado automaticamente ao sair da tela.
  */
+
+function ehMeuGuiche(guiche, sessao) {
+  if (!guiche?.atendenteAtualId) return false
+  if (sessao?.id != null && Number(guiche.atendenteAtualId) === Number(sessao.id)) return true
+  return Boolean(guiche.atendenteLogin) && guiche.atendenteLogin === sessao?.usuario
+}
+
 function TerminalAtendimento({ sessao }) {
   const [guiche, setGuiche] = useState(null)
+  const [guiches, setGuiches] = useState([])
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState(null)
+  const [mensagem, setMensagem] = useState(null)
+  const [ocupandoId, setOcupandoId] = useState(null)
+  const [temAtendimento, setTemAtendimento] = useState(false)
+
+  // Refs usados na limpeza (sair da tela) sem recriar o efeito a cada render.
+  const montadoRef = useRef(false)
+  const guicheRef = useRef(null)
+  const atendimentoRef = useRef(false)
+
+  useEffect(() => {
+    guicheRef.current = guiche
+  }, [guiche])
+
+  useEffect(() => {
+    atendimentoRef.current = temAtendimento
+  }, [temAtendimento])
+
+  // Libera o guiche ao sair da tela, desde que nao haja atendimento em andamento.
+  // O pequeno atraso evita liberar no ciclo de montagem/desmontagem do StrictMode.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      montadoRef.current = true
+    }, 0)
+    return () => {
+      clearTimeout(id)
+      const alocado = guicheRef.current
+      if (montadoRef.current && alocado && !atendimentoRef.current) {
+        liberarGuiche(alocado.id).catch(() => {})
+      }
+    }
+  }, [])
+
+  const carregarGuiches = useCallback(async () => {
+    try {
+      setGuiches(await listarGuiches({ ativos: true }))
+      setErro(null)
+    } catch (e) {
+      setErro(e)
+    } finally {
+      setCarregando(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const id = setTimeout(carregarGuiches, 0)
+    return () => clearTimeout(id)
+  }, [carregarGuiches])
+
+  async function selecionarGuiche(alvo) {
+    setOcupandoId(alvo.id)
+    setMensagem(null)
+    try {
+      await ocuparGuiche(alvo.id)
+      setGuiche(alvo)
+      setTemAtendimento(false)
+      await carregarGuiches()
+    } catch (e) {
+      setMensagem({ tipo: 'erro', texto: e.message })
+      await carregarGuiches()
+    } finally {
+      setOcupandoId(null)
+    }
+  }
+
+  async function liberarGuicheAtual() {
+    const alvo = guiche
+    if (!alvo) return
+    setOcupandoId(alvo.id)
+    setMensagem(null)
+    try {
+      await liberarGuiche(alvo.id)
+      setGuiche(null)
+      setTemAtendimento(false)
+      setMensagem({ tipo: 'sucesso', texto: `Guichê ${alvo.numero} liberado.` })
+      await carregarGuiches()
+    } catch (e) {
+      setMensagem({ tipo: 'erro', texto: e.message })
+    } finally {
+      setOcupandoId(null)
+    }
+  }
 
   if (!guiche) {
+    const meuGuiche = guiches.find((g) => ehMeuGuiche(g, sessao))
     return (
       <section className="terminal pagina">
         <h2>Terminal de atendimento</h2>
         <p>Olá, {sessao.nome}. Selecione o guichê em que você está atendendo:</p>
-        <div className="terminal-guiches">
-          {GUICHES.map((g) => (
-            <button key={g} type="button" className="terminal-guiche-botao" onClick={() => setGuiche(g)}>
-              Guichê {g}
+
+        <AvisoConexao erro={erro} />
+        {mensagem && (
+          <Mensagem tipo={mensagem.tipo} onFechar={() => setMensagem(null)}>
+            {mensagem.texto}
+          </Mensagem>
+        )}
+
+        {meuGuiche && (
+          <Mensagem tipo="info">
+            Você já está alocado no guichê {meuGuiche.numero}.
+            <button
+              type="button"
+              className="botao-secundario terminal-acao-inline"
+              onClick={() => selecionarGuiche(meuGuiche)}
+              disabled={ocupandoId !== null}
+            >
+              Entrar neste guichê
             </button>
-          ))}
-        </div>
+          </Mensagem>
+        )}
+
+        {carregando ? (
+          <p className="terminal-carregando" role="status">
+            Carregando guichês cadastrados...
+          </p>
+        ) : guiches.length === 0 ? (
+          <Mensagem tipo="info">
+            Nenhum guichê ativo cadastrado. Peça ao gestor para cadastrar ou ativar um guichê.
+          </Mensagem>
+        ) : (
+          <div className="terminal-guiches">
+            {guiches.map((g) => {
+              const meu = ehMeuGuiche(g, sessao)
+              const ocupado = Boolean(g.atendenteAtualId) && !meu
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`terminal-guiche-botao${meu ? ' terminal-guiche-meu' : ''}`}
+                  onClick={() => selecionarGuiche(g)}
+                  disabled={ocupado || ocupandoId !== null}
+                  aria-label={
+                    ocupado
+                      ? `Guichê ${g.numero} em uso por ${g.atendenteNome ?? 'outro atendente'}`
+                      : `Selecionar guichê ${g.numero}`
+                  }
+                >
+                  <span className="terminal-guiche-numero">Guichê {g.numero}</span>
+                  {g.descricao && <span className="terminal-guiche-descricao">{g.descricao}</span>}
+                  <span className={`terminal-guiche-situacao${ocupado ? ' ocupado' : ''}`}>
+                    {ocupado
+                      ? `Em uso — ${g.atendenteNome ?? 'outro atendente'}`
+                      : meu
+                        ? 'Em uso por você'
+                        : ocupandoId === g.id
+                          ? 'Ocupando...'
+                          : 'Livre'}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        <button type="button" className="botao-secundario terminal-atualizar" onClick={carregarGuiches}>
+          Atualizar guichês
+        </button>
       </section>
     )
   }
 
-  return <PainelGuiche guiche={guiche} sessao={sessao} onTrocarGuiche={() => setGuiche(null)} />
+  return (
+    <PainelGuiche
+      guiche={guiche}
+      sessao={sessao}
+      onTrocarGuiche={liberarGuicheAtual}
+      onAtendimentoAtivoChange={setTemAtendimento}
+      ocupando={ocupandoId !== null}
+      onAtualizarGuiches={carregarGuiches}
+    />
+  )
 }
 
-function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
+function PainelGuiche({
+  guiche,
+  sessao,
+  onTrocarGuiche,
+  onAtendimentoAtivoChange,
+  ocupando,
+  onAtualizarGuiches,
+}) {
   const buscarFila = useCallback(() => resumoFila(), [])
-  const buscarAtual = useCallback(() => atendimentoAtual(guiche), [guiche])
+  const buscarAtual = useCallback(() => atendimentoAtual(guiche.id), [guiche.id])
   const fila = useAtualizacaoAutomatica(buscarFila, 2000)
   const atual = useAtualizacaoAutomatica(buscarAtual, 2000)
 
@@ -59,13 +236,17 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
   const senha = atual.dados
   const resumo = fila.dados
 
+  useEffect(() => {
+    onAtendimentoAtivoChange(Boolean(senha))
+  }, [senha, onAtendimentoAtivoChange])
+
   async function executar(acao, textoSucesso) {
     setProcessando(true)
     setMensagem(null)
     try {
       const resultado = await acao()
       setMensagem({ tipo: 'sucesso', texto: textoSucesso(resultado) })
-      await Promise.all([fila.recarregar(), atual.recarregar()])
+      await Promise.all([fila.recarregar(), atual.recarregar(), onAtualizarGuiches()])
     } catch (e) {
       setMensagem({ tipo: 'erro', texto: e.message })
     } finally {
@@ -75,7 +256,10 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
 
   function handleEncerrarExpediente() {
     if (!window.confirm('Encerrar o expediente? As senhas que ainda estão na fila serão descartadas.')) return
-    executar(encerrarExpediente, (r) => `Expediente encerrado. ${r.descartadas} senha(s) descartada(s). Novas chamadas bloqueadas.`)
+    executar(
+      encerrarExpediente,
+      (r) => `Expediente encerrado. ${r.descartadas ?? 0} senha(s) descartada(s). Novas chamadas bloqueadas.`,
+    )
   }
 
   function handleReabrirExpediente() {
@@ -87,13 +271,20 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
     <section className="terminal pagina">
       <div className="terminal-topo">
         <div>
-          <h2>Guichê {guiche}</h2>
+          <h2>Guichê {guiche.numero}</h2>
           <p>
+            {guiche.descricao && <span className="terminal-descricao">{guiche.descricao} · </span>}
             Atendente: <strong>{sessao.nome}</strong>
           </p>
         </div>
-        <button type="button" className="botao-secundario" onClick={onTrocarGuiche} disabled={!!senha}>
-          Trocar guichê
+        <button
+          type="button"
+          className="botao-secundario"
+          onClick={onTrocarGuiche}
+          disabled={!!senha || processando || ocupando}
+          title={senha ? 'Finalize ou registre o não comparecimento antes de liberar o guichê.' : undefined}
+        >
+          Liberar / trocar guichê
         </button>
       </div>
 
@@ -138,7 +329,9 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
                   type="button"
                   className="botao-primario"
                   disabled={processando}
-                  onClick={() => executar(() => iniciarAtendimento(senha.id), (s) => `Atendimento da senha ${s.numero} iniciado.`)}
+                  onClick={() =>
+                    executar(() => iniciarAtendimento(senha.id), (s) => `Atendimento da senha ${s.numero} iniciado.`)
+                  }
                 >
                   Iniciar atendimento
                 </button>
@@ -148,7 +341,9 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
                   type="button"
                   className="botao-secundario"
                   disabled={processando}
-                  onClick={() => executar(() => chamarNovamente(senha.id), (s) => `Senha ${s.numero} chamada novamente (última chamada).`)}
+                  onClick={() =>
+                    executar(() => chamarNovamente(senha.id), (s) => `Senha ${s.numero} chamada novamente (última chamada).`)
+                  }
                 >
                   Chamar novamente
                 </button>
@@ -158,7 +353,12 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
                   type="button"
                   className="botao-perigo"
                   disabled={processando}
-                  onClick={() => executar(() => registrarNaoComparecimento(senha.id), (s) => `Senha ${s.numero} registrada como não compareceu.`)}
+                  onClick={() =>
+                    executar(
+                      () => registrarNaoComparecimento(senha.id),
+                      (s) => `Senha ${s.numero} registrada como não compareceu.`,
+                    )
+                  }
                 >
                   Não compareceu
                 </button>
@@ -168,7 +368,9 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
                   type="button"
                   className="botao-primario"
                   disabled={processando}
-                  onClick={() => executar(() => finalizarAtendimento(senha.id), (s) => `Atendimento da senha ${s.numero} finalizado.`)}
+                  onClick={() =>
+                    executar(() => finalizarAtendimento(senha.id), (s) => `Atendimento da senha ${s.numero} finalizado.`)
+                  }
                 >
                   Finalizar atendimento
                 </button>
@@ -182,7 +384,12 @@ function PainelGuiche({ guiche, sessao, onTrocarGuiche }) {
               type="button"
               className="botao-primario botao-grande"
               disabled={processando || !resumo?.total || !resumo?.expedienteAberto}
-              onClick={() => executar(() => chamarProxima(guiche, sessao.nome), (s) => `Senha ${s.numero} chamada para o guichê ${guiche}.`)}
+              onClick={() =>
+                executar(
+                  () => chamarProxima(guiche.id),
+                  (s) => `Senha ${s.numero} chamada para o guichê ${s.guicheNumero ?? guiche.numero}.`,
+                )
+              }
             >
               Chamar próxima senha
             </button>

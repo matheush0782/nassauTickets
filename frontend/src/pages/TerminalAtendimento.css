@@ -126,3 +126,59 @@
     align-items: stretch;
   }
 }
+
+/* ===== Ajustes do Desenvolvedor 3 (guichês da API) ===== */
+.terminal-guiche-botao {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+}
+.terminal-guiche-botao:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: #f1f3f6;
+  border-left-color: var(--border);
+  color: var(--text);
+}
+.terminal-guiche-meu {
+  border-left-color: var(--amarelo);
+  background: #fff8e6;
+}
+.terminal-guiche-numero {
+  font-size: 17px;
+  font-weight: 700;
+}
+.terminal-guiche-descricao {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+.terminal-guiche-situacao {
+  font-size: 12px;
+  font-weight: 600;
+  color: #145c32;
+}
+.terminal-guiche-situacao.ocupado {
+  color: #7a0a1c;
+}
+.terminal-guiche-botao:disabled .terminal-guiche-situacao {
+  color: #7a0a1c;
+}
+.terminal-carregando {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--text);
+}
+.terminal-atualizar {
+  margin-top: 18px;
+}
+.terminal-acao-inline {
+  margin-left: 12px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.terminal-descricao {
+  color: var(--text);
+}
