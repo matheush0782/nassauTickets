@@ -2,7 +2,7 @@
 
 Documento mantido pelo **Documentador 2** e atualizado a cada entrega, para manter a documentação sincronizada com o sistema.
 
-**Última atualização:** 03/12/2026, após a integração do frontend com a API real (PR #9 já integrado à `dev`) e a entrega do Desenvolvedor 3 / Documentador 2 (Samuel Nikolas) na branch `feature/dev3-samuel`.
+**Última atualização:** 03/12/2026, após a integração do frontend com a API real (PR #9 já integrado à `dev`) e a entrega do Desenvolvedor 3 / Documentador 2 (Samuel Nikolas) na branch `feature/dev3-samuel-integracao`.
 
 Legenda: ✅ Implementado e testado · 🟢 Implementado (não testado neste ciclo) · 🟡 Parcial · ⬜ Pendente · ➖ Não se aplica
 
@@ -79,7 +79,7 @@ Legenda: ✅ Implementado e testado · 🟢 Implementado (não testado neste cic
 | Item | Status | Observação |
 |---|---|---|
 | Estrutura obrigatória (`backend/`, `docs/…`, `frontend/`, `.gitignore`, `LICENSE`, `README.md`) | ✅ | |
-| Branches `main` e `dev` com merge da `dev` para a `main` | 🟡 | PRs #8 e #9 integrados à `dev`; falta o merge final para a `main` |
+| Branches `main` e `dev` com merge da `dev` para a `main` | 🟡 | PRs #8, #9 e #10 integrados à `dev`; falta o merge final para a `main` |
 | Vídeo de apresentação (até 1 minuto) na raiz | ⬜ | Equipe |
 
 ## Verificações executadas em 03/12/2026
