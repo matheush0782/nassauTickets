@@ -26,10 +26,21 @@ Copie `.env.example` para `.env`:
 
 | Variável | Descrição |
 |---|---|
-| `VITE_API_URL` | URL base da API REST. Padrão: `http://localhost:3001/api`. **Se não for definida, o frontend funciona em modo simulação**, com os dados no `localStorage` do navegador e um aviso visível na interface. |
+| `VITE_API_URL` | URL base da API REST. Exemplo: `http://localhost:3001/api`. **Se não for definida ou estiver vazia, o frontend funciona em modo simulação**, com os dados no `localStorage` do navegador e um aviso visível na interface. |
 | `VITE_IGNORAR_EXPEDIENTE` | `true` libera chamadas fora do horário 7h–17h (somente para testes). |
 
 O arquivo `.env` é ignorado pelo Git e não deve ser commitado.
+
+### Conectando ao Backend Local
+
+Para usar a API real:
+
+1. Inicie o backend: `npm start` na pasta `backend/` (porta padrão: 3001).
+2. Certifique-se de que o MySQL esteja em execução.
+3. Defina `VITE_API_URL=http://localhost:3001/api` no arquivo `.env`.
+4. Reinicie o frontend: `npm run dev` na pasta `frontend/`.
+
+> **Nota:** O backend deve estar em execução para a API real funcionar. Se `VITE_API_URL` estiver ausente, o modo simulação é ativado automaticamente.
 
 ## Modo simulação
 
