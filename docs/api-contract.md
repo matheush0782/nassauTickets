@@ -157,12 +157,24 @@ As rotas dedicadas (`/reservar`, `/chamar-novamente`, `/iniciar`, `/finalizar`, 
 
 ## 6. Pontos de Integração com o Desenvolvedor 2
 
-| Ponto | O que o Dev 1 fornece | O que o Dev 2 deve fornecer |
-|---|---|---|
-| `POST /api/senhas/reservar-proxima` | Aceita `tiposPrioritarios: string[]` para definir a ordem de busca | A ordem baseada em `prioridade.mjs` (RN04-RN08) |
-| Tabela `expediente_diario` | Schema com persistência de encerramento/reabertura | Lógica de horário e bloqueio (`expediente.mjs`) |
-| Transições de estado | Validação no repositório e service | Regras adicionais de `estados.mjs` |
-| Controle global de prioridade | Campo `ultimoTipoChamado` pode ser persistido na tabela `expediente_diario` ou em memória | Alternância SP→SE/SG→SP conforme `prioridade.mjs` |
+> **Status da integração (validado pelo Desenvolvedor 2 em 02/12/2026):**
+> os módulos oficiais `estados.mjs`, `prioridade.mjs` e `expediente.mjs` estão
+> integrados e são a **única fonte de verdade** das regras de negócio.
+
+| Ponto | O que o Dev 1 fornece | O que o Dev 2 deve fornecer | Situação |
+|---|---|---|---|
+| `POST /api/senhas/reservar-proxima` | Aceita `tiposPrioritarios: string[]` para definir a ordem de busca | A ordem baseada em `prioridade.mjs` (RN04-RN08) | ✅ Resolvido: o parametro `tiposPrioritarios` do cliente é **ignorado**; a ordem é sempre determinada no servidor por `ordemDeBusca()` + `expediente_diario.ultimo_tipo_chamado` |
+| Tabela `expediente_diario` | Schema com persistência de encerramento/reabertura | Lógica de horário e bloqueio (`expediente.mjs`) | ✅ Resolvido: `expediente_diario` é a fonte persistente do estado do expediente e da prioridade global |
+| Transições de estado | Validação no repositório e service | Regras adicionais de `estados.mjs` | ✅ Resolvido: `podeTransitar()` oficial valida todas as transições; a cópia paralela (`FALLBACK_TRANSICOES`) foi removida |
+| Controle global de prioridade | Campo `ultimoTipoChamado` pode ser persistido na tabela `expediente_diario` ou em memória | Alternância SP→SE/SG→SP conforme `prioridade.mjs` | ✅ Resolvido: persistido em `expediente_diario.ultimo_tipo_chamado`, atualizado na **mesma transação** da reserva (RN27, RNF14) |
+
+### Comportamento do expediente nas rotas de chamada
+
+Por RN19/RN29, **novas chamadas** (`/reservar-proxima`, `/reservar`,
+`/atendimentos/chamar-proxima`) são bloqueadas com `409 EXPEDIENTE_ENCERRADO`
+fora do horário de 07h às 17h (America/Recife) e após o encerramento manual
+pelo gestor. Atendimentos **já chamados** ou **em andamento** podem ser
+concluídos normalmente (RN20).
 
 ---
 
@@ -173,5 +185,6 @@ As rotas dedicadas (`/reservar`, `/chamar-novamente`, `/iniciar`, `/finalizar`, 
 1. **Rotas canônicas vs Aliases:** O backend agora expõe aliases (`/api/painel/ultimas-chamadas`, `/api/fila/resumo`, `/api/atendimentos/chamar-proxima`, `/api/relatorios/senhas`, `/api/guiches/:id/atendimento-atual`, `/api/expediente/*`) para compatibilidade imediata com `frontend/src/services/api.js`. Confirmar com a equipe se os aliases devem ser mantidos ou se o frontend migrará para `/api/senhas/*`.
 2. **Perfil `GESTOR`/`ATENDENTE` vs `gestor`/`atendente`:** O backend persiste e retorna `gestor` e `atendente` em minúsculas; `frontend/src/services/api.js` normaliza `perfil` para maiúsculas (`GESTOR`/`ATENDENTE`) ao salvar a sessão, mantendo compatibilidade entre ambos os lados.
 3. **Porta padrão:** Backend configurado na porta `3001` (`backend/.env.example`) e `frontend/.env.example` alinhado para `VITE_API_URL=http://localhost:3001/api`.
-4. **Integração dos módulos de domínio (PR #6):** `domainAdapter.js` carrega automaticamente `estados.mjs`, `prioridade.mjs` e `expediente.mjs` assim que estiverem presentes em `backend/src/domain/`.
-5. **Validação em MySQL 8 real:** Executar `npm run db:init`, `npm run db:seed` e `npm run test:mysql` em uma instância MySQL 8 real (não disponível neste ambiente).
+4. **Integração dos módulos de domínio (PR #6):** `domainAdapter.js` importa `estados.mjs`, `prioridade.mjs` e `expediente.mjs` **estaticamente** (fail-fast). Se algum módulo oficial faltar ou estiver com erro de sintaxe, o backend não sobe — não existe mais fallback para uma cópia paralela das regras. Verificado por `tests/integracao-dev2.test.js`.
+5. **Validação em MySQL 8 real (CONCLUÍDA em 02/12/2026):** o MySQL Community Server **8.0.46** (RNF28) foi instalado e validado nesta máquina. `npm run db:init`, `npm run db:seed` e `npm run test:mysql` foram executados contra a instância real: as suítes `tests/mysql-integration.test.js` e `tests/mysql-concorrencia.test.js` usam credenciais **exclusivas de teste** (`DB_TEST_USER`, nunca `root` e sem privilégios sobre o banco principal), bancos descartáveis **distintos** entre si e estão protegidas contra `DROP DATABASE` acidental (ver `backend/tests/helpers/segurancaBanco.js` e `backend/.env.example`). Além disso, a emissão de senhas revalida o encerramento manual dentro da transação que cria a senha, usando o mesmo lock de linha do encerramento (RN29).
+   - **Requisito do servidor de teste (não do usuário de teste):** os dois cenários que provam *rollback real* criam um `TRIGGER` que aborta a transação no meio. Com o binary log ativo (padrão do MySQL 8.0), o MySQL só permite criar triggers a usuários com `SUPER` — e o usuário de teste, por segurança, **não** tem `SUPER`. No `my.ini` do servidor local de testes defina `log_bin_trust_function_creators=1` (ou `skip-log-bin`). Sem essa opção, esses dois cenários são marcados como `skipped` com o motivo explícito na saída — nunca como falha do código da aplicação.

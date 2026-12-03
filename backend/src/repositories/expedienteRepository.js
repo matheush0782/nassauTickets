@@ -1,5 +1,8 @@
 import { query, withTransaction } from '../config/database.js'
-import { formatarDataReferencia } from './ticketRepository.js'
+import {
+  descartarPendentesComTransicoesValidas,
+  formatarDataReferencia,
+} from './ticketRepository.js'
 
 export const expedienteRepository = {
   /**
@@ -8,7 +11,8 @@ export const expedienteRepository = {
   async getOrCreateDia(dataReferencia = null) {
     const refDate = dataReferencia || formatarDataReferencia()
     await query(
-      `INSERT IGNORE INTO expediente_diario (data_referencia) VALUES (?)`,
+      `INSERT INTO expediente_diario (data_referencia) VALUES (?)
+       ON DUPLICATE KEY UPDATE data_referencia = data_referencia`,
       [refDate],
     )
     const rows = await query(
@@ -31,7 +35,8 @@ export const expedienteRepository = {
 
     return withTransaction(async (connection) => {
       await connection.execute(
-        `INSERT IGNORE INTO expediente_diario (data_referencia) VALUES (?)`,
+        `INSERT INTO expediente_diario (data_referencia) VALUES (?)
+         ON DUPLICATE KEY UPDATE data_referencia = data_referencia`,
         [refDate],
       )
 
@@ -55,11 +60,11 @@ export const expedienteRepository = {
         [usuarioId, refDate],
       )
 
-      const [descarteResult] = await connection.execute(
-        `UPDATE senhas
-         SET status = 'DESCARTADA', fim_atendimento_em = NOW()
-         WHERE data_referencia = ? AND status IN ('EMITIDA', 'AGUARDANDO')`,
-        [refDate],
+      // RN21: descarte das senhas que permaneceram na fila, percorrendo apenas
+      // transicoes validas da maquina de estados oficial (EMITIDA -> AGUARDANDO -> DESCARTADA).
+      const descartadas = await descartarPendentesComTransicoesValidas(
+        async (sql, params) => (await connection.execute(sql, params))[0],
+        refDate,
       )
 
       const [updatedRows] = await connection.execute(
@@ -74,7 +79,7 @@ export const expedienteRepository = {
       return {
         error: null,
         expediente: updatedRows[0],
-        descartadas: descarteResult.affectedRows || 0,
+        descartadas,
       }
     })
   },
@@ -87,7 +92,8 @@ export const expedienteRepository = {
 
     return withTransaction(async (connection) => {
       await connection.execute(
-        `INSERT IGNORE INTO expediente_diario (data_referencia) VALUES (?)`,
+        `INSERT INTO expediente_diario (data_referencia) VALUES (?)
+         ON DUPLICATE KEY UPDATE data_referencia = data_referencia`,
         [refDate],
       )
 

@@ -1,7 +1,7 @@
 import { ConflictError } from '../errors/AppError.js'
 import { auditRepository } from '../repositories/auditRepository.js'
 import { expedienteRepository } from '../repositories/expedienteRepository.js'
-import { domainIntegrations } from './domainAdapter.js'
+import { domainIntegrations, normalizarSituacaoExpediente } from './domainAdapter.js'
 
 function mapExpediente(row) {
   if (!row) return null
@@ -46,9 +46,8 @@ export function createExpedienteService({
       const mapped = mapExpediente(row)
 
       if (controleExpediente?.estaAberto) {
-        const resHorario = controleExpediente.estaAberto()
-        const abertoHorario = typeof resHorario === 'boolean' ? resHorario : Boolean(resHorario?.aberto)
-        const motivoHorario = typeof resHorario === 'object' ? resHorario?.motivo : null
+        const { permitido: abertoHorario, motivo: motivoHorario } =
+          normalizarSituacaoExpediente(controleExpediente.estaAberto())
         const aberto = !mapped.encerradoManualmente && abertoHorario
         return {
           ...mapped,
@@ -116,11 +115,13 @@ export function createExpedienteService({
 
       const mapped = mapExpediente(result.expediente)
 
-      // Verifica se o expediente efetivamente esta aberto com o horario real
-      const expedienteStatus = controleExpediente?.estaAberto?.()
-      const abertoReal = typeof expedienteStatus === 'boolean'
-        ? expedienteStatus
-        : !mapped.encerradoManualmente
+      // RN19/RN29: a reabertura so resulta em expediente aberto dentro do
+      // horario oficial (07h-17h, America/Recife). O encerramento manual e
+      // desfeito no banco, mas o horario continua valendo.
+      const situacao = controleExpediente?.estaAberto
+        ? normalizarSituacaoExpediente(controleExpediente.estaAberto())
+        : { permitido: !mapped.encerradoManualmente, motivo: null }
+      const abertoReal = situacao.permitido
 
       await audit.registrarEvento({
         usuarioId: actor?.id ?? null,
@@ -134,6 +135,9 @@ export function createExpedienteService({
       return {
         ...mapped,
         expedienteAberto: abertoReal,
+        motivoExpediente: abertoReal
+          ? null
+          : situacao.motivo || 'Fora do horario de expediente (07h as 17h, America/Recife).',
       }
     },
   }

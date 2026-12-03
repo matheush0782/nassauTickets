@@ -2,36 +2,23 @@ import { PERFIS, STATUS_SENHA, TIPOS_SENHA } from '../constants/domain.js'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors/AppError.js'
 import { auditRepository } from '../repositories/auditRepository.js'
 import { ticketRepository } from '../repositories/ticketRepository.js'
-import { domainIntegrations } from './domainAdapter.js'
+import { domainIntegrations, normalizarSituacaoExpediente } from './domainAdapter.js'
 import { expedienteService } from './expedienteService.js'
-
-/**
- * Guardiao padrao de transicoes usado apenas quando `domain.podeTransitar`
- * (de `src/domain/estados.mjs` do Dev 2) ainda nao foi injetado.
- * Ao integrar o PR #6, injetar `{ podeTransitar, ordemDeBusca }` diretamente.
- */
-const FALLBACK_TRANSICOES = Object.freeze({
-  EMITIDA: ['AGUARDANDO'],
-  AGUARDANDO: ['CHAMADA', 'DESCARTADA'],
-  CHAMADA: ['CHAMADA_NOVAMENTE', 'EM_ATENDIMENTO'],
-  CHAMADA_NOVAMENTE: ['EM_ATENDIMENTO', 'NAO_COMPARECEU'],
-  EM_ATENDIMENTO: ['ATENDIDA'],
-  ATENDIDA: [],
-  NAO_COMPARECEU: [],
-  DESCARTADA: [],
-})
-
-function fallbackPodeTransitar(atual, proximo) {
-  return (FALLBACK_TRANSICOES[atual] || []).includes(proximo)
-}
 
 /**
  * Servico base de persistencia e consultas de senhas (Desenvolvedor 1).
  *
- * Ponto de integracao com o Desenvolvedor 2 (PR #6):
- * Aceita `domain = { podeTransitar, ordemDeBusca, verificarExpedienteAberto }`
- * para consumir diretamente `estados.mjs`, `prioridade.mjs` e `expediente.mjs`
- * sem duplicar regras de negocio.
+ * Integracao com os modulos oficiais do Dev 2 (`src/domain/*.mjs`):
+ * Aceita `domain` (padrao `domainIntegrations`) expondo as regras oficiais:
+ * `podeTransitar`, `ordemDeBusca`, `verificarExpedienteAberto`,
+ * `verificarExpedientePodeEmitir` e `verificarExpedientePodeChamar`.
+ *
+ * Decisao de projeto (validacao Dev 2):
+ * A versao anterior mantinha uma copia paralela das transicoes
+ * (`FALLBACK_TRANSICOES`) usada quando o modulo oficial nao era carregado.
+ * Isso permitia contornar a maquina de estados oficial. Agora **nao ha
+ * fallback**: o servico falha na inicializacao se as regras oficiais nao
+ * forem fornecidas, garantindo uma unica fonte de verdade.
  */
 export function createTicketService({
   tickets = ticketRepository,
@@ -39,8 +26,25 @@ export function createTicketService({
   expedientes = null,
   domain = domainIntegrations,
 } = {}) {
-  const podeTransitar = domain.podeTransitar || fallbackPodeTransitar
-  const ordemDeBusca = domain.ordemDeBusca || undefined
+  const podeTransitar = domain?.podeTransitar
+  const ordemDeBusca = domain?.ordemDeBusca
+  const verificarPoderEmitir = domain?.verificarExpedientePodeEmitir
+  const verificarPoderChamar = domain?.verificarExpedientePodeChamar
+
+  const regrasOficiaisIncompletas =
+    typeof podeTransitar !== 'function' ||
+    typeof ordemDeBusca !== 'function' ||
+    typeof verificarPoderEmitir !== 'function' ||
+    typeof verificarPoderChamar !== 'function'
+
+  if (regrasOficiaisIncompletas) {
+    throw new Error(
+      '[ticketService] As regras oficiais do Dev 2 sao obrigatorias. ' +
+      'Informe `domain.podeTransitar`, `domain.ordemDeBusca`, ' +
+      '`domain.verificarExpedientePodeEmitir` e `domain.verificarExpedientePodeChamar` ' +
+      '(use `createDomainIntegrations()` de `src/services/domainAdapter.js`).',
+    )
+  }
 
   async function assertTicketOwnership(id, actor) {
     if (!actor?.id || actor.perfil === PERFIS.GESTOR) return
@@ -63,13 +67,11 @@ export function createTicketService({
         throw new ValidationError('Tipo de senha invalido. Valores aceitos: SP, SG, SE.')
       }
 
-      if (domain.verificarExpedienteAberto) {
-        const expStatus = domain.verificarExpedienteAberto()
-        const aberto = typeof expStatus === 'boolean' ? expStatus : Boolean(expStatus?.aberto)
-        if (!aberto) {
+      if (verificarPoderEmitir) {
+        const { permitido, motivo } = normalizarSituacaoExpediente(verificarPoderEmitir())
+        if (!permitido) {
           throw new ConflictError(
-            (typeof expStatus === 'object' && expStatus?.motivo) ||
-              'Expediente encerrado. Novas emissoes estao bloqueadas.',
+            motivo || 'Expediente encerrado. Novas emissoes estao bloqueadas.',
             'EXPEDIENTE_ENCERRADO',
           )
         }
@@ -93,10 +95,23 @@ export function createTicketService({
         }
       }
 
-      const ticket = await tickets.createTicket({
+      const resultado = await tickets.createTicket({
         tipo: tipoNormalizado,
         status: 'AGUARDANDO',
       })
+
+      // RN29: o repositorio revalida o encerramento DENTRO da transacao que
+      // cria a senha, usando o mesmo lock de linha do encerramento manual.
+      // Se o gestor encerrou o expediente enquanto a emissao estava em
+      // andamento, a senha nao e criada e a operacao e rejeitada.
+      if (resultado?.error === 'EXPEDIENTE_ENCERRADO') {
+        throw new ConflictError(
+          'Expediente encerrado. Novas emissoes estao bloqueadas.',
+          'EXPEDIENTE_ENCERRADO',
+        )
+      }
+
+      const ticket = resultado
 
       await audit.registrarEvento({
         senhaId: ticket.id,
@@ -177,6 +192,16 @@ export function createTicketService({
         throw new ValidationError('Parametro "guicheId" (ou "guiche") deve ser um inteiro positivo.')
       }
 
+      // RN19/RN29: novas chamadas so dentro do expediente (07h-17h, America/Recife)
+      // e bloqueadas enquanto o encerramento manual do gestor estiver ativo.
+      const { permitido, motivo } = normalizarSituacaoExpediente(verificarPoderChamar())
+      if (!permitido) {
+        throw new ConflictError(
+          motivo || 'Expediente encerrado. Novas chamadas estao bloqueadas.',
+          'EXPEDIENTE_ENCERRADO',
+        )
+      }
+
       const result = await tickets.reservarProximaSenha({
         guicheId: guicheNum,
         atendenteId,
@@ -221,6 +246,15 @@ export function createTicketService({
       const guicheNum = Number(guicheId)
       if (!Number.isInteger(guicheNum) || guicheNum <= 0) {
         throw new ValidationError('Parametro "guicheId" deve ser um inteiro positivo.')
+      }
+
+      // RN19/RN29: bloquear chamada de nova senha fora do expediente.
+      const { permitido, motivo } = normalizarSituacaoExpediente(verificarPoderChamar())
+      if (!permitido) {
+        throw new ConflictError(
+          motivo || 'Expediente encerrado. Novas chamadas estao bloqueadas.',
+          'EXPEDIENTE_ENCERRADO',
+        )
       }
 
       const result = await tickets.reservarSenhaPorId({
