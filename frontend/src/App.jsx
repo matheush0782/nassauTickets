@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import Home from './pages/Home.jsx'
 import EmissaoSenha from './pages/EmissaoSenha.jsx'
@@ -6,7 +6,15 @@ import PainelChamadas from './pages/PainelChamadas.jsx'
 import Login from './pages/Login.jsx'
 import TerminalAtendimento from './pages/TerminalAtendimento.jsx'
 import Relatorios from './pages/Relatorios.jsx'
-import { logout, sessaoAtual, usandoSimulador } from './services/api.js'
+import Cadastros from './pages/Cadastros.jsx'
+import {
+  EVENTO_SESSAO_EXPIRADA,
+  ehErroOffline,
+  logout,
+  perfilAtual,
+  sessaoAtual,
+  usandoSimulador,
+} from './services/api.js'
 
 // Paginas e quem pode acessa-las
 const PAGINAS = [
@@ -15,6 +23,7 @@ const PAGINAS = [
   { id: 'painel', titulo: 'Painel', acesso: 'publico' },
   { id: 'terminal', titulo: 'Atendimento', acesso: 'ATENDENTE' },
   { id: 'relatorios', titulo: 'Relatórios', acesso: 'GESTOR' },
+  { id: 'cadastros', titulo: 'Cadastros', acesso: 'GESTOR' },
 ]
 
 function podeAcessar(pagina, sessao) {
@@ -30,6 +39,35 @@ function App() {
 
   const paginaAtual = PAGINAS.find((p) => p.id === pagina)
   const precisaLogin = !podeAcessar(paginaAtual, sessao)
+
+  // Token recusado pelo backend (expirado/invalido): volta ao login.
+  useEffect(() => {
+    function aoExpirar() {
+      setSessao(null)
+      setPagina('home')
+    }
+    window.addEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar)
+    return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar)
+  }, [])
+
+  // Confere o token salvo ao abrir a aplicacao. Falha de rede nao encerra a sessao.
+  useEffect(() => {
+    if (!sessaoAtual()) return undefined
+    let ativo = true
+    perfilAtual()
+      .then((atualizada) => {
+        if (!ativo) return
+        if (atualizada) setSessao(atualizada)
+        else setSessao(null)
+      })
+      .catch((erro) => {
+        if (!ativo) return
+        if (!ehErroOffline(erro) && erro?.status === 401) setSessao(null)
+      })
+    return () => {
+      ativo = false
+    }
+  }, [])
 
   function handleSair() {
     logout()
@@ -89,6 +127,7 @@ function App() {
 
         {!precisaLogin && pagina === 'terminal' && <TerminalAtendimento sessao={sessao} />}
         {!precisaLogin && pagina === 'relatorios' && <Relatorios />}
+        {!precisaLogin && pagina === 'cadastros' && <Cadastros />}
       </main>
     </div>
   )
