@@ -117,3 +117,52 @@
     padding: 0;
   }
 }
+
+/* ===== Auditoria real e estados de carregamento (Dev 3) ===== */
+.relatorios-carregando {
+  margin: 8px 0;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text);
+}
+.relatorios-filtros-auditoria {
+  gap: 16px;
+  margin: 8px 0 16px;
+}
+.relatorios-filtros-auditoria select {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 14px;
+  background: var(--surface);
+}
+.relatorios-detalhes {
+  display: inline-block;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  font-size: 12px;
+  color: var(--text);
+}
+.relatorios-paginacao {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .relatorios-paginacao {
+    flex-wrap: wrap;
+  }
+}
+.relatorios-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-h);
+}

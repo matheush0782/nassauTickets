@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listarSenhasDoPeriodo } from '../services/api.js'
+import { listarEventosAuditoria, listarSenhasDoPeriodo, listarUsuarios } from '../services/api.js'
 import BadgeTipo from '../components/BadgeTipo.jsx'
 import CartaoIndicador from '../components/CartaoIndicador.jsx'
 import Mensagem from '../components/Mensagem.jsx'
 import TabelaDados from '../components/TabelaDados.jsx'
-import { STATUS_SENHA, TIPOS_SENHA, formatarDataHora, formatarDuracao, formatarHora, hojeISO } from '../utils/formatacao.js'
+import {
+  ACOES_AUDITORIA,
+  STATUS_SENHA,
+  TIPOS_SENHA,
+  formatarDataHora,
+  formatarDuracao,
+  hojeISO,
+  rotuloAcaoAuditoria,
+} from '../utils/formatacao.js'
 import './Relatorios.css'
 
 const ABAS = [
@@ -14,6 +22,9 @@ const ABAS = [
   { id: 'auditoria', titulo: 'Auditoria' },
   { id: 'desempenho', titulo: 'Desempenho' },
 ]
+
+// Pagina de eventos de auditoria (o backend nao informa o total).
+const LIMITE_EVENTOS = 20
 
 function media(valores) {
   if (valores.length === 0) return null
@@ -80,6 +91,16 @@ function exportarCSV(nomeArquivo, colunas, linhas) {
   URL.revokeObjectURL(url)
 }
 
+function descreverDetalhes(detalhes) {
+  if (!detalhes) return ''
+  if (typeof detalhes === 'string') return detalhes
+  try {
+    return JSON.stringify(detalhes)
+  } catch {
+    return String(detalhes)
+  }
+}
+
 function Relatorios() {
   const [periodo, setPeriodo] = useState('diario')
   const [data, setData] = useState(hojeISO())
@@ -87,6 +108,16 @@ function Relatorios() {
   const [senhas, setSenhas] = useState([])
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
+
+  // Auditoria real (GET /api/auditoria)
+  const [eventos, setEventos] = useState([])
+  const [eventosErro, setEventosErro] = useState('')
+  const [eventosCarregando, setEventosCarregando] = useState(false)
+  const [eventosOffset, setEventosOffset] = useState(0)
+  const [filtroAcao, setFiltroAcao] = useState('')
+  const [filtroUsuario, setFiltroUsuario] = useState('')
+  const [temMaisEventos, setTemMaisEventos] = useState(false)
+  const [usuarios, setUsuarios] = useState([])
 
   const referencia = periodo === 'mensal' ? data.slice(0, 7) : data
 
@@ -96,6 +127,7 @@ function Relatorios() {
     try {
       setSenhas(await listarSenhasDoPeriodo(periodo, referencia))
     } catch (e) {
+      // mantem os ultimos dados validos na tela
       setErro(e.message)
     } finally {
       setCarregando(false)
@@ -106,6 +138,59 @@ function Relatorios() {
     const id = setTimeout(carregar, 0)
     return () => clearTimeout(id)
   }, [carregar])
+
+  const carregarEventos = useCallback(async () => {
+    setEventosCarregando(true)
+    setEventosErro('')
+    try {
+      // Pede um registro a mais para saber se existe pagina seguinte,
+      // porque o backend nao devolve o total de eventos.
+      const lista = await listarEventosAuditoria({
+        limite: LIMITE_EVENTOS + 1,
+        offset: eventosOffset,
+        acao: filtroAcao || null,
+        usuarioId: filtroUsuario || null,
+      })
+      setTemMaisEventos(lista.length > LIMITE_EVENTOS)
+      setEventos(lista.slice(0, LIMITE_EVENTOS))
+    } catch (e) {
+      setEventosErro(e.message)
+    } finally {
+      setEventosCarregando(false)
+    }
+  }, [eventosOffset, filtroAcao, filtroUsuario])
+
+  useEffect(() => {
+    if (aba !== 'auditoria') return undefined
+    const id = setTimeout(carregarEventos, 0)
+    return () => clearTimeout(id)
+  }, [aba, carregarEventos])
+
+  // Lista de usuarios apenas para o filtro de auditoria (rota exclusiva do gestor).
+  useEffect(() => {
+    if (aba !== 'auditoria' || usuarios.length > 0) return
+    let ativo = true
+    listarUsuarios()
+      .then((lista) => {
+        if (ativo) setUsuarios(lista)
+      })
+      .catch(() => {
+        if (ativo) setUsuarios([])
+      })
+    return () => {
+      ativo = false
+    }
+  }, [aba, usuarios.length])
+
+  function alterarFiltroAcao(valor) {
+    setFiltroAcao(valor)
+    setEventosOffset(0)
+  }
+
+  function alterarFiltroUsuario(valor) {
+    setFiltroUsuario(valor)
+    setEventosOffset(0)
+  }
 
   const ind = useMemo(() => calcularIndicadores(senhas), [senhas])
 
@@ -122,21 +207,20 @@ function Relatorios() {
     {
       chave: 'guiche',
       titulo: 'Guichê',
-      render: (s) => (s.status === 'ATENDIDA' ? s.guiche : ''),
-      texto: (s) => (s.status === 'ATENDIDA' ? s.guiche : ''),
+      render: (s) => (s.status === 'ATENDIDA' ? (s.guicheNumero ?? s.guiche) : ''),
+      texto: (s) => (s.status === 'ATENDIDA' ? (s.guicheNumero ?? s.guiche) : ''),
     },
     { chave: 'status', titulo: 'Situação', render: (s) => STATUS_SENHA[s.status], texto: (s) => STATUS_SENHA[s.status] },
   ]
 
-  const auditoria = senhas.filter((s) => s.chamadas.length > 0)
   const colunasAuditoria = [
-    { chave: 'atendente', titulo: 'Atendente' },
-    { chave: 'guiche', titulo: 'Guichê' },
-    { chave: 'numero', titulo: 'Senha' },
-    { chave: 'c1', titulo: '1ª chamada', render: (s) => formatarHora(s.chamadas[0]), texto: (s) => formatarHora(s.chamadas[0]) },
-    { chave: 'c2', titulo: '2ª chamada', render: (s) => formatarHora(s.chamadas[1]), texto: (s) => formatarHora(s.chamadas[1]) },
-    { chave: 'inicio', titulo: 'Início', render: (s) => formatarHora(s.inicioEm), texto: (s) => formatarHora(s.inicioEm) },
-    { chave: 'fim', titulo: 'Finalização', render: (s) => formatarHora(s.fimEm), texto: (s) => formatarHora(s.fimEm) },
+    { chave: 'criadoEm', titulo: 'Data/hora', render: (e) => formatarDataHora(e.criadoEm), texto: (e) => formatarDataHora(e.criadoEm) },
+    { chave: 'usuario', titulo: 'Usuário', render: (e) => e.usuarioNome ?? e.usuarioLogin ?? '—', texto: (e) => e.usuarioNome ?? e.usuarioLogin ?? '' },
+    { chave: 'acao', titulo: 'Ação', render: (e) => rotuloAcaoAuditoria(e.acao), texto: (e) => rotuloAcaoAuditoria(e.acao) },
+    { chave: 'senhaCodigo', titulo: 'Senha', render: (e) => e.senhaCodigo ?? '—' },
+    { chave: 'guicheNumero', titulo: 'Guichê', render: (e) => e.guicheNumero ?? '—' },
+    { chave: 'detalhes', titulo: 'Detalhes', render: (e) => <code className="relatorios-detalhes">{descreverDetalhes(e.detalhes)}</code>, texto: (e) => descreverDetalhes(e.detalhes) },
+    { chave: 'ipOrigem', titulo: 'IP', render: (e) => e.ipOrigem ?? '—' },
   ]
 
   const colunasTipo = [
@@ -194,6 +278,7 @@ function Relatorios() {
       </form>
 
       <Mensagem tipo="erro">{erro}</Mensagem>
+      {carregando && <p className="relatorios-carregando" role="status">Carregando dados do período...</p>}
 
       <div className="relatorios-abas" role="tablist">
         {ABAS.map((a) => (
@@ -254,17 +339,85 @@ function Relatorios() {
       {aba === 'auditoria' && (
         <>
           <div className="relatorios-linha-acao">
-            <h3>Relatório de auditoria</h3>
+            <h3>Auditoria de eventos</h3>
             <button
               type="button"
               className="botao-secundario"
-              onClick={() => exportarCSV(`auditoria-${referencia}.csv`, colunasAuditoria, auditoria)}
-              disabled={auditoria.length === 0}
+              onClick={() => exportarCSV(`auditoria-${hojeISO()}.csv`, colunasAuditoria, eventos)}
+              disabled={eventos.length === 0}
             >
               Exportar CSV
             </button>
           </div>
-          <TabelaDados colunas={colunasAuditoria} linhas={auditoria} vazio="Nenhuma chamada registrada no período." />
+
+          <div className="relatorios-filtros relatorios-filtros-auditoria">
+            <div className="relatorios-campo">
+              <label htmlFor="auditoria-acao">Ação</label>
+              <select id="auditoria-acao" value={filtroAcao} onChange={(e) => alterarFiltroAcao(e.target.value)}>
+                <option value="">Todas as ações</option>
+                {ACOES_AUDITORIA.map((acao) => (
+                  <option key={acao} value={acao}>
+                    {rotuloAcaoAuditoria(acao)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="relatorios-campo">
+              <label htmlFor="auditoria-usuario">Usuário</label>
+              <select
+                id="auditoria-usuario"
+                value={filtroUsuario}
+                onChange={(e) => alterarFiltroUsuario(e.target.value)}
+              >
+                <option value="">Todos os usuários</option>
+                {usuarios.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.nome} ({u.login})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="button" className="botao-secundario" onClick={carregarEventos} disabled={eventosCarregando}>
+              Atualizar eventos
+            </button>
+          </div>
+
+          <Mensagem tipo="erro">{eventosErro}</Mensagem>
+          {eventosCarregando && <p className="relatorios-carregando" role="status">Carregando eventos de auditoria...</p>}
+
+          <TabelaDados
+            colunas={colunasAuditoria}
+            linhas={eventos}
+            vazio="Nenhum evento de auditoria encontrado para os filtros selecionados."
+          />
+
+          <div className="relatorios-paginacao">
+            <button
+              type="button"
+              className="botao-secundario"
+              onClick={() => setEventosOffset((o) => Math.max(0, o - LIMITE_EVENTOS))}
+              disabled={eventosOffset === 0 || eventosCarregando}
+            >
+              Página anterior
+            </button>
+            <span>
+              Eventos {eventosOffset + 1}–{eventosOffset + eventos.length}
+            </span>
+            <button
+              type="button"
+              className="botao-secundario"
+              onClick={() => setEventosOffset((o) => o + LIMITE_EVENTOS)}
+              disabled={!temMaisEventos || eventosCarregando}
+            >
+              Próxima página
+            </button>
+          </div>
+
+          <p className="relatorios-nota">
+            Fonte: eventos registrados pelo backend em <code>auditoria_eventos</code> (GET /api/auditoria).
+            O endpoint não oferece filtro por período nem informa o total de registros; por isso os eventos são
+            navegados por páginas de {LIMITE_EVENTOS} e filtrados por ação e usuário.
+          </p>
         </>
       )}
 
