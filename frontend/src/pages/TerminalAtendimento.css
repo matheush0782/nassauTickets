@@ -1,0 +1,184 @@
+.terminal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--azul);
+  padding: 36px 44px;
+}
+.terminal h2 {
+  margin: 0 0 6px;
+  color: var(--azul);
+}
+.terminal-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.terminal-topo p {
+  margin: 0;
+}
+.terminal-guiches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+.terminal-guiche-botao {
+  padding: 26px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--azul);
+  background: var(--azul-claro);
+  color: var(--azul);
+  font-size: 17px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+.terminal-guiche-botao:hover,
+.terminal-guiche-botao:focus-visible {
+  border-left-color: var(--amarelo);
+  background: #e2ebf5;
+}
+.terminal-indicadores {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.terminal-atendimento {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 28px;
+  border: 1px dashed var(--border);
+  background: #fafbfc;
+}
+.terminal-senha {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.terminal-senha > strong {
+  font-size: 34px;
+  color: var(--azul);
+  letter-spacing: 1px;
+}
+.terminal-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text);
+}
+.terminal-status {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--azul-claro);
+  color: var(--azul);
+}
+.terminal-status-chamada_novamente {
+  background: #fff4d6;
+  color: #7a5400;
+}
+.terminal-status-em_atendimento {
+  background: #e8f6ee;
+  color: #145c32;
+}
+.terminal-tempos {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.terminal-acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 220px;
+}
+.terminal-livre {
+  width: 100%;
+  text-align: center;
+}
+.terminal-gestor {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.terminal-gestor h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: var(--azul);
+}
+
+@media (max-width: 700px) {
+  .terminal {
+    padding: 24px 18px;
+  }
+  .terminal-indicadores {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .terminal-atendimento {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* ===== Ajustes do Desenvolvedor 3 (guichês da API) ===== */
+.terminal-guiche-botao {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+}
+.terminal-guiche-botao:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: #f1f3f6;
+  border-left-color: var(--border);
+  color: var(--text);
+}
+.terminal-guiche-meu {
+  border-left-color: var(--amarelo);
+  background: #fff8e6;
+}
+.terminal-guiche-numero {
+  font-size: 17px;
+  font-weight: 700;
+}
+.terminal-guiche-descricao {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+.terminal-guiche-situacao {
+  font-size: 12px;
+  font-weight: 600;
+  color: #145c32;
+}
+.terminal-guiche-situacao.ocupado {
+  color: #7a0a1c;
+}
+.terminal-guiche-botao:disabled .terminal-guiche-situacao {
+  color: #7a0a1c;
+}
+.terminal-carregando {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--text);
+}
+.terminal-atualizar {
+  margin-top: 18px;
+}
+.terminal-acao-inline {
+  margin-left: 12px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.terminal-descricao {
+  color: var(--text);
+}
